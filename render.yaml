@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: ludo-rooms
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: node server.js
+    healthCheckPath: /
+    envVars:
+      - key: DEV_CODES
+        value: "1"
+      - key: PAYMENTS_TEST
+        value: "1"
+      - key: ADMIN_USERS
+        value: ayoub
+      - key: DATA_DIR
+        value: /tmp
