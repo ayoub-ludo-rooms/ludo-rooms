@@ -1,0 +1,1 @@
+{"name": "ludo-rooms", "version": "2.0.0", "description": "Stage 1: online multiplayer Ludo with rooms and chat (no dependencies)", "main": "server.js", "scripts": {"start": "node server.js", "test": "node test.js"}, "license": "MIT", "engines": {"node": ">=18"}}
