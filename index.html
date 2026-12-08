@@ -123,10 +123,10 @@ $('addf').onclick=async()=>{const r=await api('friend',{username:$('fname').valu
 async function joinCode(c){const old=JSON.parse(localStorage.getItem('ludo')||'{}');const r=await api('join',{code:c,name:$('name').value||'Player',token:old.code===c?old.token:undefined});if(r.error)$('err').textContent=r.error;else enter(r.code,r.token);}
 window.joinCode=joinCode;
 let pollT=null;function stopPoll(){clearInterval(pollT);pollT=null;}
-function startPoll(){if(pollT)return;const tick=async()=>{const r=await api('poll');if(r.error)return;S=r.state;render();voiceSync();(r.events||[]).forEach(e=>{const d=JSON.parse(e.data);if(e.ev==='signal')onSignal(d);else if(e.ev==='gift')giftFx(d);else if(e.ev==='coins'&&ECO){ECO.me.coins=+d;updateWallet();}});};tick();pollT=setInterval(tick,900);}
+function startPoll(){if(pollT)return;const tick=async()=>{const r=await api('poll');if(r.error)return;S=r.state;render();voiceSync();(r.events||[]).forEach(e=>{const d=JSON.parse(e.data);if(e.ev==='signal')onSignal(d);else if(e.ev==='gift')giftFx(d);else if(e.ev==='invite')inviteFx(d);else if(e.ev==='coins'&&ECO){ECO.me.coins=+d;updateWallet();}});};tick();pollT=setInterval(tick,900);}
 function enter(c,t){code=c;token=t;localStorage.setItem('ludo',JSON.stringify({code,token,name:$('name').value}));history.replaceState(null,'','#'+c);
  $('home').style.display='none';$('room').style.display='block';$('code').textContent=c;
- if(es)es.close();stopPoll();let got=false;if(!window.EventSource){startPoll();}else{es=new EventSource('/api/events/'+c+'?token='+t);}if(es){es.onmessage=e=>{got=true;S=JSON.parse(e.data);render();voiceSync();};setTimeout(()=>{if(!got){es.close();startPoll();}},3000);es.addEventListener('signal',e=>onSignal(JSON.parse(e.data)));es.addEventListener('gift',e=>giftFx(JSON.parse(e.data)));es.addEventListener('coins',e=>{if(ECO){ECO.me.coins=+e.data;updateWallet();}});}loadEco();}
+ if(es)es.close();stopPoll();let got=false;if(!window.EventSource){startPoll();}else{es=new EventSource('/api/events/'+c+'?token='+t);}if(es){es.onmessage=e=>{got=true;S=JSON.parse(e.data);render();voiceSync();};setTimeout(()=>{if(!got){es.close();startPoll();}},3000);es.addEventListener('signal',e=>onSignal(JSON.parse(e.data)));es.addEventListener('gift',e=>giftFx(JSON.parse(e.data)));es.addEventListener('invite',e=>inviteFx(JSON.parse(e.data)));es.addEventListener('coins',e=>{if(ECO){ECO.me.coins=+e.data;updateWallet();}});}loadEco();}
 $('create').onclick=async()=>{$('err').textContent='...';const r=await api('create',{name:$('name').value||'Player',public:$('pub').checked,chairs:+$('chairsel').value,stake:+$('stake').value});if(r.error){showErr('Create room failed: '+r.error);return $('err').textContent=r.error;}$('err').textContent='';enter(r.code,r.token)};
 $('join').onclick=()=>joinCode($('joincode').value.toUpperCase().trim());
 $('copy').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(location.origin+'/#'+code);
@@ -183,8 +183,16 @@ function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.se
 function chairTap(i){if(!S)return;const p=S.players.find(x=>x.chair===i);const me=S.players.find(x=>x.seat===S.you)||{};const locked=(S.locked||[]).includes(i);
  if(p)return profile(p.seat);
  if(locked&&!me.host)return toast('🔒 Locked by host');
- if(me.host){modal('Chair '+(i+1),`<button style="width:100%" onclick="sitAt(${i})">🪑 Sit here / اجلس</button><button class="sec" style="width:100%" onclick="api('lockchair',{i:${i},on:${!locked}});closeModal()">${locked?'🔓 Unlock chair':'🔒 Lock chair'}</button>`);return;}
+ if(me.host){modal('Chair '+(i+1),`<button style="width:100%" onclick="sitAt(${i})">🪑 Sit here / اجلس</button><button style="width:100%" onclick="inviteMenu(${i})">💌 Invite a person / ادعُ شخصاً</button><button class="sec" style="width:100%" onclick="api('lockchair',{i:${i},on:${!locked}});closeModal()">${locked?'🔓 Unlock chair':'🔒 Lock chair'}</button>`);return;}
+ if(me.chair!=null){modal('Chair '+(i+1),`<button style="width:100%" onclick="sitAt(${i})">🪑 Move here / انتقل</button><button style="width:100%" onclick="inviteMenu(${i})">💌 Invite a person / ادعُ شخصاً</button>`);return;}
  sitAt(i);}
+function inviteMenu(i){const ps=S.players.filter(p=>!p.bot&&p.seat!==S.you&&p.chair==null);
+ const list=ps.map(p=>`<button class="sec" style="width:100%;margin:3px 0" onclick="sendInvite(${i},{seat:${p.seat}})">${p.avatar||'🙂'} ${esc(p.name)}</button>`).join('')||'<div class="small">No one waiting in the room</div>';
+ modal('Invite to chair '+(i+1),`<div class="small">In the room:</div>${list}<hr style="opacity:.2"><div class="small">Or by username:</div><input id="invU" placeholder="username" style="width:100%"><button style="width:100%;margin-top:6px" onclick="sendInvite(${i},{username:$('invU').value})">Send invite</button>`);}
+async function sendInvite(i,t){const r=await api('invite',Object.assign({chair:i},t));if(r.error)return toast('⚠ '+r.error);closeModal();toast('💌 Invite sent');}
+let curInv=null;
+function inviteFx(d){curInv=d;modal('💌 Chair invite',`<div style="text-align:center"><b>${esc(d.from)}</b> invites you to sit on chair ${d.chair+1}<div class="row" style="margin-top:12px;justify-content:center"><button onclick="invReply(true)">✅ Accept / قبول</button><button class="sec" onclick="invReply(false)">❌ Decline / رفض</button></div></div>`);}
+async function invReply(a){if(!curInv)return;const id=curInv.id;curInv=null;closeModal();const r=await api('invreply',{id,accept:a});if(r.error)return toast('⚠ '+r.error);if(a)startMic();}
 async function sitAt(i){closeModal();const r=await api('sit',{i});if(r.error)return toast('⚠ '+r.error);startMic();}
 async function startMic(){const me=S.players.find(p=>p.seat===S.you);if(me&&me.voice)return;
  try{if(!navigator.mediaDevices)throw 0;local=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}catch{$('voicemsg').textContent='🎙️ Mic blocked or needs https. You are seated and can listen.';return;}
