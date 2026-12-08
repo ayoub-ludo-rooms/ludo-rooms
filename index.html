@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Ludo Rooms</title><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#1b1233"><link rel="icon" href="/icon.svg">
+<style>
+:root{--r:#e53935;--g:#43a047;--y:#fbc02d;--b:#1e88e5;--bg:#1b1233;--card:#2a1f4a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font-family:system-ui,Arial,sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:12px}h1{margin:8px 0;text-align:center}
+.card{background:var(--card);border-radius:14px;padding:14px;margin:10px 0}
+input,button{font:inherit;padding:10px 12px;border-radius:10px;border:0}input{width:100%;margin:6px 0;background:#fff;color:#000}
+button{background:#7c4dff;color:#fff;cursor:pointer;margin:4px 0}button:disabled{opacity:.4}button.sec{background:#4a3d78}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+canvas{width:100%;height:auto;background:#fff;border-radius:12px;touch-action:manipulation}
+.pl{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.pill{padding:6px 10px;border-radius:20px;font-size:14px;color:#fff}
+.pill.turn{outline:3px solid #fff}.dice{font-size:44px;text-align:center;min-width:64px}
+#chat{height:130px;overflow:auto;background:#150d28;border-radius:10px;padding:8px;font-size:14px}
+.code{font-size:30px;letter-spacing:6px;text-align:center;direction:ltr}.small{opacity:.7;font-size:13px}
+#modal{display:none;position:fixed;inset:0;background:#000a;z-index:9;align-items:flex-end;justify-content:center}
+#mbox{background:var(--card);width:100%;max-width:720px;max-height:85vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px}
+.item{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0;border-bottom:1px solid #fff2}.item button{flex:0 0 auto;padding:6px 12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.gift{background:#4a3d78;border-radius:10px;padding:8px 2px;text-align:center;cursor:pointer;font-size:12px}.gift b{display:block;font-size:28px}
+#toast{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#000c;padding:8px 14px;border-radius:20px;z-index:20;display:none}
+.fly{position:fixed;font-size:44px;z-index:15;pointer-events:none;animation:fly 2.2s ease-out forwards}@keyframes fly{0%{transform:translateY(0) scale(.5);opacity:0}15%{opacity:1}100%{transform:translateY(-70vh) scale(1.4) rotate(20deg);opacity:0}}
+.bigfx{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:16;pointer-events:none;animation:big 3s ease-out forwards;font-size:30px;text-shadow:0 0 12px #000}.bigfx span{font-size:150px}@keyframes big{0%{transform:scale(.2);opacity:0}20%{transform:scale(1.1);opacity:1}80%{opacity:1}100%{transform:scale(1.3);opacity:0}}
+.pill .lv{font-size:11px;background:#0006;border-radius:8px;padding:0 4px;margin-inline-start:4px}
+body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100%) fixed}
+#rtop{display:flex;align-items:center;gap:8px;background:linear-gradient(90deg,#4a2c9a,#2d1b69);border-radius:16px;padding:10px 12px;margin:6px 0;box-shadow:0 4px 14px #0008}
+#rtop .rinfo{flex:1;min-width:0}#rname{font-weight:800;font-size:17px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#code{letter-spacing:2px;color:#ffd54f;font-size:inherit;direction:ltr;display:inline-block}
+.ib{flex:0 0 auto;width:42px;height:42px;padding:0;border-radius:50%;background:#ffffff1f;font-size:20px;margin:0}
+#chairs{direction:ltr;display:grid;grid-template-columns:repeat(4,1fr);gap:10px 4px;background:linear-gradient(180deg,#2a1b5e,#1e1445);border-radius:18px;padding:14px 6px 10px;margin:8px 0;box-shadow:inset 0 0 30px #0006,0 4px 14px #0007;border:1px solid #ffffff1a}
+.chair{text-align:center;cursor:pointer;position:relative;min-width:0}
+.chair .av{width:58px;height:58px;margin:0 auto;border-radius:50%;background:radial-gradient(circle at 30% 25%,#6a4fd0,#3a2a80);border:3px solid #8a78e6;display:flex;align-items:center;justify-content:center;font-size:30px;position:relative;box-shadow:0 3px 8px #0008;transition:.2s}
+.chair.empty .av{background:radial-gradient(circle at 30% 25%,#3d2d7c,#241a52);border:2px dashed #7d6cc4;font-size:22px;opacity:.85}
+.chair.lock .av{border-style:solid;border-color:#666;opacity:.6}
+.chair .cn{font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}.chair .cl{font-size:10px;opacity:.7}
+.chair .mic{position:absolute;right:-4px;bottom:-2px;background:#1b1233;border-radius:50%;width:22px;height:22px;font-size:12px;display:flex;align-items:center;justify-content:center;border:1px solid #fff3}
+.chair .hostb{position:absolute;left:-4px;top:-6px;font-size:16px}
+.chair.speak .av{animation:spk .7s infinite;border-color:#69f0ae}
+@keyframes spk{0%{box-shadow:0 0 0 0 #69f0aecc}100%{box-shadow:0 0 0 14px #69f0ae00}}
+.chair.recv .av{animation:recv .9s 2}@keyframes recv{0%,100%{transform:scale(1)}50%{transform:scale(1.25);box-shadow:0 0 22px #ffd54f}}
+.chair .dot{position:absolute;left:50%;transform:translateX(-50%);bottom:-7px;width:44px;height:5px;border-radius:3px}
+#bonds{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.bond{display:flex;align-items:center;gap:8px;border-radius:30px;padding:4px 12px 4px 4px;font-size:13px;color:#fff;box-shadow:0 2px 8px #0006}
+.bond .a{width:30px;height:30px;border-radius:50%;background:#fff3;display:flex;align-items:center;justify-content:center;font-size:18px}
+.bond .m{flex:1;text-align:center;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bond.brother{background:linear-gradient(90deg,#0d47a1,#29b6f6,#0d47a1);border:1px solid #81d4fa}
+.bond.friend{background:linear-gradient(90deg,#2e7d32,#fbc02d,#2e7d32);border:1px dashed #fff8}
+.bond.love{background:linear-gradient(90deg,#ad1457,#ff80ab,#ad1457);border:1px solid #f8bbd0;animation:lov 2s infinite}@keyframes lov{50%{box-shadow:0 0 16px #ff80abaa}}
+#bar{position:sticky;bottom:0;display:flex;gap:6px;align-items:center;background:#150d28ee;border-radius:30px;padding:6px;margin:8px 0;z-index:5;border:1px solid #ffffff1a}
+#bar input{margin:0;border-radius:24px;flex:1;min-width:0}#bar .ib{background:linear-gradient(135deg,#7c4dff,#512da8)}
+#chat{height:150px;background:#150d28aa;border:1px solid #ffffff14}
+.bigav{width:84px;height:84px;margin:0 auto 6px;border-radius:50%;background:#3a2a80;border:4px solid #8a78e6;display:flex;align-items:center;justify-content:center;font-size:46px}
+#game{background:linear-gradient(180deg,#2a1b5e,#1e1445)}
+#lobbyBtns button{margin:0}
+</style></head><body><div class="wrap">
+<h1>🎲 Ludo</h1>
+<div id="home" class="card">
+ <div id="wallet" class="small" style="display:none"></div><div id="guest"><div id="testbox" style="display:none;background:#143d2a;border-radius:12px;padding:10px;margin-bottom:8px"><b>TEST MODE · وضع التجربة</b><div class="row"><button onclick="testEnter(false)">▶ Enter test mode<br>دخول للتجربة</button><button class="sec" onclick="testEnter(true)">🛡️ Enter as admin (test)</button></div></div><div class="small">حساب / Account (اختياري / optional)</div>
+  <input id="un" maxlength="16" placeholder="username"><input id="pw" type="password" placeholder="password">
+  <div class="small" style="margin-top:6px">أو سجّل بـ / Or sign up with</div><div class="row"><button class="sec" onclick="altAuth('email')">✉️ Email</button><button class="sec" onclick="altAuth('phone')">📱 Phone</button><button class="sec" onclick="altAuth('fb')">Facebook</button></div>
+  <div class="row"><select id="av" style="flex:0 0 70px;border-radius:10px;font-size:20px"><option>🙂</option><option>😎</option><option>🦁</option><option>🐯</option><option>🦊</option><option>👑</option><option>🔥</option><option>🌙</option><option>⚡</option><option>🐉</option></select>
+  <button id="login" class="sec">Login</button><button id="register" class="sec">Register</button></div></div>
+ <div id="acct" style="display:none"><b id="me"></b> <span id="coinsbar" style="margin:0 8px"></span>
+  <div class="row" id="ecobtns" style="margin:8px 0"><button class="sec" onclick="act('view','tasks')">📅 Daily</button><button class="sec" onclick="act('view','shop')">🛍️ Shop</button><button class="sec" onclick="act('view','bag')">🎒 Bag</button><button class="sec" onclick="act('view','vip')">👑 VIP</button><button class="sec" onclick="act('view','medals')">🏅 Medals</button><button class="sec" onclick="act('view','cp')">💞 CP</button><button class="sec" onclick="act('view','bonds')">🤝 Bonds</button><button class="sec" onclick="act('view','coins')">🪙 Buy coins</button><button class="sec" onclick="act('view','agents')">🤝 Agents</button><button class="sec" id="adminbtn" style="display:none" onclick="act('view','admin')">🛡️ Admin</button></div> <button id="logout" class="sec" style="float:left;padding:4px 10px">خروج</button>
+  <div class="small" style="margin-top:8px">الأصدقاء / Friends</div><div id="friends"></div>
+  <div class="row"><input id="fname" placeholder="username"><button id="addf" class="sec" style="flex:0 0 90px">+ Friend</button></div></div>
+ <hr style="opacity:.2"><input id="name" maxlength="16" placeholder="الاسم / Name (guest)">
+ <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪙 Stake / رهان</span><select id="stake" style="border-radius:10px;padding:8px"><option value="0">Free</option><option>100</option><option>500</option><option>1000</option><option>5000</option></select></div>
+ <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪑 Chairs / كراسي</span><select id="chairsel" style="border-radius:10px;padding:8px"><option>8</option><option>12</option><option>16</option><option>20</option></select></div>
+ <label class="small"><input type="checkbox" id="pub" style="width:auto"> غرفة عامة / Public room</label>
+ <button id="create" style="width:100%">إنشاء غرفة / Create room</button>
+ <div class="small">الغرف العامة / Public rooms <a href="#" id="refresh" style="color:#b39ddb">↻</a></div><div id="pubrooms"></div>
+ <div class="row"><input id="joincode" maxlength="5" placeholder="CODE" style="direction:ltr;text-transform:uppercase"><button id="join" class="sec">دخول / Join</button></div>
+ <div id="err" class="small"></div>
+</div>
+<div id="room" style="display:none">
+ <div id="rtop"><div class="rinfo"><span id="rname"></span><span class="small">ID <b id="code"></b> · 👥 <span id="rcount"></span></span> <span id="stakeinfo" class="small"></span></div><button id="cfg" class="ib" title="Chairs" style="display:none">⚙️</button><button id="copy" class="ib" title="Copy link">🔗</button><button id="leave" class="ib" title="Leave">⏻</button></div>
+ <div id="chairs"></div>
+ <div id="bonds"></div>
+ <div class="pl" id="players"></div>
+ <div class="row" id="lobbyBtns"><button id="addbot" class="sec">🤖 + Bot</button><button id="takeseat" class="sec" style="display:none">🎲 Join game / العب</button><button id="start">▶ ابدأ / Start Ludo</button></div>
+ <div class="card" id="game" style="display:none">
+  <canvas id="cv" width="600" height="600"></canvas>
+  <div class="row" style="align-items:center"><div class="dice" id="dice">-</div><button id="roll">🎲 ارمِ النرد / Roll</button></div>
+  <div id="log" class="small" style="text-align:center"></div>
+  <div id="win" style="text-align:center;font-size:20px"></div><button id="rematch" style="display:none;width:100%">إعادة / Rematch</button>
+ </div>
+ <div id="chat"></div><div id="voicemsg" class="small"></div><div id="audios"></div>
+ <div id="bar"><input id="msg" maxlength="200" placeholder="💬 رسالة / Say something..."><button id="sendmsg" class="ib">➤</button><button id="vjoin" class="ib" title="Mic">🎤</button><button id="vmute" class="ib" style="display:none">🔇</button><button id="giftbtn" class="ib" title="Gift">🎁</button></div>
+</div>
+</div>
+<div id="modal" onclick="if(event.target===this)closeModal()"><div id="mbox"><div class="row" style="align-items:center"><b id="mt" style="flex:1"></b><button class="sec" style="flex:0 0 50px" onclick="closeModal()">✕</button></div><div id="mb"></div></div></div><div id="toast"></div>
+<script>
+function showErr(m){var d=document.getElementById('errbar');if(!d){d=document.createElement('div');d.id='errbar';d.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99999;background:#b71c1c;color:#fff;padding:10px;font:14px sans-serif;text-align:center';d.onclick=function(){d.remove()};document.body.appendChild(d);}d.textContent='⚠ '+m+' (tap to close)';}
+window.addEventListener('error',function(e){showErr('JS error: '+e.message)});
+window.addEventListener('unhandledrejection',function(e){showErr('Error: '+(e.reason&&e.reason.message||e.reason))});
+</script>
+<script>
+let COL=['#e53935','#43a047','#fbc02d','#1e88e5'],LIGHT=['#ffcdd2','#c8e6c9','#fff9c4','#bbdefb'],CELL=40;
+const $=id=>document.getElementById(id);
+// track path, 52 cells, index 0 = red start
+const TRACK=[];(function(){const a=(r,c)=>TRACK.push([r,c]);
+for(let c=1;c<=5;c++)a(6,c);for(let r=5;r>=0;r--)a(r,6);a(0,7);a(0,8);
+for(let r=1;r<=5;r++)a(r,8);for(let c=9;c<=14;c++)a(6,c);a(7,14);a(8,14);
+for(let c=13;c>=9;c--)a(8,c);for(let r=9;r<=14;r++)a(r,8);a(14,7);a(14,6);
+for(let r=13;r>=9;r--)a(r,6);for(let c=5;c>=0;c--)a(8,c);a(7,0);a(6,0);})();
+const HOME=[[1,2,3,4,5,6].map(c=>[7,c]),[1,2,3,4,5,6].map(r=>[r,7]),[13,12,11,10,9,8].map(c=>[7,c]),[13,12,11,10,9,8].map(r=>[r,7])];
+const BASEC=[[2,2],[2,11],[11,11],[11,2]],OFF=[[-1,-1],[1,-1],[-1,1],[1,1]];
+const START=[0,13,26,39],SAFE=new Set([0,8,13,21,26,34,39,47]);
+function cellOf(seat,i,p){if(p===-1){const b=BASEC[seat],o=OFF[i];return[b[0]+o[1]*.8+.5-.5,b[1]+o[0]*.8];}
+ if(p<=50)return TRACK[(START[seat]+p)%52];return HOME[seat][p-51];}
+let S=null,code=null,token=null,es=null;
+let auth=localStorage.getItem('ludoAuth')||null;
+const api=(u,b)=>fetch('/api/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({code,token,auth},b||{}))}).then(r=>r.json()).catch(e=>{showErr('Network/server error ('+u+'): '+e);return {error:'network_error'};});
+async function acct(){if(!auth){$('guest').style.display='block';$('acct').style.display='none';return;}
+ const r=await api('me');if(r.error){auth=null;localStorage.removeItem('ludoAuth');return acct();}
+ $('guest').style.display='none';$('acct').style.display='block';$('me').textContent=r.avatar+' '+r.username;loadEco();
+ $('friends').innerHTML=r.friends.map(f=>`<div class="row" style="align-items:center"><span>${f.avatar} ${esc(f.username)} ${f.online?'🟢':'⚪'}</span>${f.room?`<button class="sec" onclick="joinCode('${f.room}')">Join</button>`:''}</div>`).join('')||'<div class="small">-</div>';}
+async function rooms(){const r=await api('rooms');$('pubrooms').innerHTML=(r.rooms||[]).map(x=>`<div class="row" style="align-items:center"><span>${esc(x.host||'')} 👥${x.players}${x.playing?' ▶':''}${x.stake?' 🪙'+x.stake:''}</span><button class="sec" onclick="joinCode('${x.code}')">Join</button></div>`).join('')||'<div class="small">-</div>';}
+async function authGo(kind){const r=await api(kind,{username:$('un').value,password:$('pw').value,avatar:$('av').value});if(r.error)return $('err').textContent=r.error;auth=r.auth;localStorage.setItem('ludoAuth',auth);acct();}
+$('login').onclick=()=>authGo('login');$('register').onclick=()=>authGo('register');$('logout').onclick=()=>{auth=null;localStorage.removeItem('ludoAuth');acct();};
+$('addf').onclick=async()=>{const r=await api('friend',{username:$('fname').value});$('err').textContent=r.error||'';acct();};$('refresh').onclick=e=>{e.preventDefault();rooms();};
+async function joinCode(c){const old=JSON.parse(localStorage.getItem('ludo')||'{}');const r=await api('join',{code:c,name:$('name').value||'Player',token:old.code===c?old.token:undefined});if(r.error)$('err').textContent=r.error;else enter(r.code,r.token);}
+window.joinCode=joinCode;
+let pollT=null;function stopPoll(){clearInterval(pollT);pollT=null;}
+function startPoll(){if(pollT)return;const tick=async()=>{const r=await api('poll');if(r.error)return;S=r.state;render();voiceSync();(r.events||[]).forEach(e=>{const d=JSON.parse(e.data);if(e.ev==='signal')onSignal(d);else if(e.ev==='gift')giftFx(d);else if(e.ev==='coins'&&ECO){ECO.me.coins=+d;updateWallet();}});};tick();pollT=setInterval(tick,900);}
+function enter(c,t){code=c;token=t;localStorage.setItem('ludo',JSON.stringify({code,token,name:$('name').value}));history.replaceState(null,'','#'+c);
+ $('home').style.display='none';$('room').style.display='block';$('code').textContent=c;
+ if(es)es.close();stopPoll();let got=false;if(!window.EventSource){startPoll();}else{es=new EventSource('/api/events/'+c+'?token='+t);}if(es){es.onmessage=e=>{got=true;S=JSON.parse(e.data);render();voiceSync();};setTimeout(()=>{if(!got){es.close();startPoll();}},3000);es.addEventListener('signal',e=>onSignal(JSON.parse(e.data)));es.addEventListener('gift',e=>giftFx(JSON.parse(e.data)));es.addEventListener('coins',e=>{if(ECO){ECO.me.coins=+e.data;updateWallet();}});}loadEco();}
+$('create').onclick=async()=>{$('err').textContent='...';const r=await api('create',{name:$('name').value||'Player',public:$('pub').checked,chairs:+$('chairsel').value,stake:+$('stake').value});if(r.error){showErr('Create room failed: '+r.error);return $('err').textContent=r.error;}$('err').textContent='';enter(r.code,r.token)};
+$('join').onclick=()=>joinCode($('joincode').value.toUpperCase().trim());
+$('copy').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(location.origin+'/#'+code);
+$('leave').onclick=async()=>{const lr=await api('leave');if(lr.error)return toast('⚠ '+lr.error);if(es)es.close();localStorage.removeItem('ludo');location.hash='';location.reload();};$('addbot').onclick=()=>api('addbot');$('takeseat').onclick=async()=>{const r=await api('takeseat');if(r.error)toast('⚠ '+r.error);};$('start').onclick=()=>api('start');$('roll').onclick=()=>api('roll');$('rematch').onclick=()=>api('rematch');
+$('sendmsg').onclick=()=>{const t=$('msg').value;if(t){api('chat',{text:t});$('msg').value='';}};$('msg').onkeydown=e=>{if(e.key==='Enter')$('sendmsg').click()};
+const cv=$('cv'),ctx=cv.getContext('2d');
+cv.onclick=e=>{if(!S||S.status!=='playing'||S.turn!==S.you||S.dice===null)return;const R=cv.getBoundingClientRect();
+ const x=(e.clientX-R.left)/R.width*600,y=(e.clientY-R.top)/R.height*600;let best=null,bd=1e9;
+ for(const i of S.movable){const[r,c]=cellOf(S.you,i,S.pieces[S.you][i]);const d=Math.hypot(c*CELL+20-x,r*CELL+20-y);if(d<bd){bd=d;best=i}}
+ if(best!==null&&bd<45)api('move',{piece:best});};
+function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+function draw(){const g=ctx,W=600;g.clearRect(0,0,W,W);
+ const bg=g.createLinearGradient(0,0,W,W);bg.addColorStop(0,'#fffdf5');bg.addColorStop(1,'#f1e9ff');g.fillStyle=bg;rr(g,0,0,W,W,22);g.fill();
+ [[0,0],[0,9],[9,9],[9,0]].forEach((q,s)=>{const x=q[1]*CELL,y=q[0]*CELL;const gr=g.createLinearGradient(x,y,x+6*CELL,y+6*CELL);gr.addColorStop(0,COL[s]);gr.addColorStop(1,shade(COL[s],-35));g.fillStyle=gr;rr(g,x+3,y+3,6*CELL-6,6*CELL-6,18);g.fill();
+  g.fillStyle='#fffdf8';rr(g,x+CELL*.9,y+CELL*.9,4.2*CELL,4.2*CELL,16);g.fill();});
+ const sq=(r,c,f)=>{g.fillStyle=f;g.fillRect(c*CELL+1,r*CELL+1,CELL-2,CELL-2);g.strokeStyle='#cfc3ea';g.lineWidth=1;g.strokeRect(c*CELL+1,r*CELL+1,CELL-2,CELL-2)};
+ TRACK.forEach(([r,c])=>sq(r,c,'#fff'));
+ START.forEach((s,k)=>{const[r,c]=TRACK[s];sq(r,c,COL[k])});
+ [8,21,34,47].forEach(i=>{const[r,c]=TRACK[i];sq(r,c,'#fff');g.fillStyle='#b39ddb';g.font='26px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('★',c*CELL+20,r*CELL+21)});
+ HOME.forEach((h,k)=>h.forEach(([r,c])=>sq(r,c,COL[k])));
+ [[0,0],[1,0],[2,0],[3,0]].forEach(([_,__],k)=>{for(let i=0;i<4;i++){const[r,c]=cellOf(k,i,-1);g.beginPath();g.arc((c+.5)*CELL,(r+.5)*CELL,17,0,7);g.fillStyle=LIGHT[k]||'#eee';g.fill();g.strokeStyle=COL[k];g.lineWidth=2;g.stroke();}});
+ const m=7.5*CELL;[[[6,6],[9,6],0],[[6,6],[6,9],1],[[6,9],[9,9],2],[[9,6],[9,9],3]].forEach(([a,b,k])=>{g.fillStyle=COL[k];g.beginPath();g.moveTo(m,m);g.lineTo(a[1]*CELL,a[0]*CELL);g.lineTo(b[1]*CELL,b[0]*CELL);g.closePath();g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();});
+ g.fillStyle='#fff';g.beginPath();g.arc(m,m,14,0,7);g.fill();g.font='18px sans-serif';g.fillStyle='#7c4dff';g.fillText('♛',m,m+1);
+ if(!S)return;
+ const used={};
+ S.players.filter(p=>!p.spec).forEach(pl=>{S.pieces[pl.seat].forEach((p,i)=>{let[r,c]=cellOf(pl.seat,i,p);const k=r+','+c;let n=used[k]||0;used[k]=n+1;
+  const cx=(c+.5)*CELL+(p===-1?0:n*5),cy=(r+.5)*CELL-(p===-1?0:n*5);const can=S.turn===pl.seat&&S.dice!==null&&S.movable.includes(i)&&S.you===pl.seat;const R=can?17:14;
+  g.fillStyle='#0004';g.beginPath();g.ellipse(cx+2,cy+R*.8,R*.9,R*.4,0,0,7);g.fill();
+  const rg=g.createRadialGradient(cx-R*.35,cy-R*.4,2,cx,cy,R);rg.addColorStop(0,'#fff');rg.addColorStop(.25,COL[pl.seat]);rg.addColorStop(1,shade(COL[pl.seat],-45));
+  g.beginPath();g.arc(cx,cy,R,0,7);g.fillStyle=rg;g.fill();g.lineWidth=can?4:2;g.strokeStyle=can?'#ffd54f':'#fff';g.stroke();g.lineWidth=1;
+  if(p===56){g.fillStyle='#fff';g.font='14px sans-serif';g.textAlign='center';g.fillText('✓',cx,cy+1)}});});}
+function shade(h,a){const n=parseInt(h.slice(1),16);const f=v=>Math.max(0,Math.min(255,v+a));return '#'+((1<<24)+(f(n>>16)<<16)+(f((n>>8)&255)<<8)+f(n&255)).toString(16).slice(1);}
+const BOND={brother:{e:'🤝',ar:'إخوة',en:'Brothers'},friend:{e:'⭐',ar:'أصدقاء',en:'Friends'},love:{e:'💗',ar:'حب',en:'Love'}};
+function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.seat===S.you)||{};const host=!!me.host;const hp=S.players.find(p=>p.host)||{};
+ $('rname').textContent='🎙️ '+(hp.name||'')+' · غرفة';$('rcount').textContent=S.players.length+'/'+(S.chairs||8);$('cfg').style.display=host?'block':'none';
+ const locked=S.locked||[];
+ $('chairs').innerHTML=Array.from({length:S.chairs||8},(_,i)=>{const p=S.players.find(x=>x.chair===i);
+  if(!p)return `<div class="chair empty ${locked.includes(i)?'lock':''}" id="ch${i}" onclick="chairTap(${i})"><div class="av">${locked.includes(i)?'🔒':'🪑'}</div><div class="cn small">${i+1}</div></div>`;
+  const fr=p.frame||'#8a78e6';
+  return `<div class="chair" id="ch${i}" onclick="chairTap(${i})" style="${p.connected?'':'opacity:.5'}"><div class="av" style="border-color:${fr};${p.vipColor?'box-shadow:0 0 10px '+p.vipColor+';':''}">${p.avatar||'🙂'}${p.host?'<span class="hostb">👑</span>':''}${p.voice?`<span class="mic">${p.muted?'🔇':'🎙️'}</span>`:''}</div><div class="cn">${p.vip?'<span style="color:'+p.vipColor+'">✦</span>':''}${esc(p.name)}${p.seat===S.you?' •':''}</div><div class="cl">${p.level?'Lv'+p.level:''}${p.spec?'':' 🎲'}${p.cp?' ❤️':''}</div></div>`;}).join('');
+ const byUser={};S.players.forEach(p=>{if(p.user)byUser[p.user.toLowerCase()]=p;});const bars=[];
+ S.players.forEach(p=>(p.bonds||[]).forEach(b=>{const q=byUser[(b.with||'').toLowerCase()];if(q&&p.user.toLowerCase()<q.user.toLowerCase()){const B=BOND[b.type];bars.push(`<div class="bond ${b.type}"><span class="a">${p.avatar}</span><span class="m">${B.e} ${esc(p.name)} ⟷ ${esc(q.name)} · ${B.ar} / ${B.en} ${B.e}</span><span class="a">${q.avatar}</span></div>`);}}));
+ $('bonds').innerHTML=bars.join('');
+ $('players').innerHTML=S.players.filter(p=>!p.spec).map(p=>`<span class="pill ${S.status==='playing'&&S.turn===p.seat?'turn':''}" onclick="profile(${p.seat})" style="background:${COL[p.seat]};${p.connected?'':'opacity:.5'}">🎲 ${p.avatar||''} ${esc(p.name)}${p.seat===S.you?' (أنت)':''}${p.finished?' 🏆':''}</span>`).join('');
+ const np=S.players.filter(p=>!p.spec).length;
+ $('lobbyBtns').style.display=lobby?'flex':'none';$('addbot').style.display=host?'block':'none';$('start').style.display=host?'block':'none';$('addbot').disabled=np>=4||S.stake>0;$('start').disabled=np<2;
+ $('takeseat').style.display=(lobby&&me.spec&&np<4&&!S.stake)?'block':'none';
+ $('stakeinfo').textContent=S.stake?'🪙 Stake '+S.stake+' · Pot '+S.pot:'';
+ $('game').style.display=lobby?'none':'block';$('dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'-';
+ $('roll').disabled=!(S.status==='playing'&&S.turn===S.you&&S.dice===null);$('log').textContent=S.log;
+ $('win').textContent=S.status==='finished'?'🏆 '+S.winners.map(s=>(S.players.find(p=>p.seat===s)||{name:'?'}).name).join(' > '):'';$('rematch').style.display=S.status==='finished'&&host?'block':'none';
+ const ch=$('chat'),atEnd=ch.scrollTop+ch.clientHeight>=ch.scrollHeight-20;ch.innerHTML=S.chat.map(m=>{const pl=S.players.find(p=>p.seat===m.seat);const bc=!m.sys&&pl&&pl.bubble;return m.sys?`<div style="color:#ffd54f">${esc(m.name)} ${esc(m.text)}</div>`:`<div><b style="color:${COL[m.seat%4]}">${esc(m.name)}</b>: <span style="${bc?'background:'+bc+';color:#000;border-radius:8px;padding:0 6px':''}">${esc(m.text)}</span></div>`}).join('');if(atEnd)ch.scrollTop=ch.scrollHeight;draw();}
+// ---- chairs, profile, host controls ----
+function chairTap(i){if(!S)return;const p=S.players.find(x=>x.chair===i);const me=S.players.find(x=>x.seat===S.you)||{};const locked=(S.locked||[]).includes(i);
+ if(p)return profile(p.seat);
+ if(locked&&!me.host)return toast('🔒 Locked by host');
+ if(me.host){modal('Chair '+(i+1),`<button style="width:100%" onclick="sitAt(${i})">🪑 Sit here / اجلس</button><button class="sec" style="width:100%" onclick="api('lockchair',{i:${i},on:${!locked}});closeModal()">${locked?'🔓 Unlock chair':'🔒 Lock chair'}</button>`);return;}
+ sitAt(i);}
+async function sitAt(i){closeModal();const r=await api('sit',{i});if(r.error)return toast('⚠ '+r.error);startMic();}
+async function startMic(){const me=S.players.find(p=>p.seat===S.you);if(me&&me.voice)return;
+ try{if(!navigator.mediaDevices)throw 0;local=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}catch{$('voicemsg').textContent='🎙️ Mic blocked or needs https. You are seated and can listen.';return;}
+ $('voicemsg').textContent='';watch(S.you,local);await api('voice',{on:true});}
+function profile(seat){const p=S.players.find(x=>x.seat===seat);if(!p)return;const me=S.players.find(x=>x.seat===S.you)||{};const mine=seat===S.you;
+ const bl=(p.bonds||[]).map(b=>`<span class="bond ${b.type}" style="display:inline-flex;padding:2px 10px;margin:2px">${BOND[b.type].e} ${esc(b.with)}</span>`).join('');
+ let h=`<div style="text-align:center"><div class="bigav" style="border-color:${p.frame||'#8a78e6'}">${p.avatar||'🙂'}</div><b style="font-size:18px">${p.vip?'👑 ':''}${esc(p.name)}</b><div class="small">${p.user?'Lv'+(p.level||1)+' · 💎'+(p.wealthLvl||1)+' · ⭐'+(p.charmLvl||1)+(p.cp?' · ❤️ '+esc(p.cp):''):'Guest'}${p.host?' · 👑 Host':''}</div><div>${bl}</div></div><hr style="opacity:.2">`;
+ if(mine){h+=`<div class="row">${p.chair!=null?`<button class="sec" onclick="standUp()">⬇ Leave chair / انزل</button>`:''}${p.voice?`<button class="sec" onclick="api('mute',{on:${!p.muted}});closeModal()">${p.muted?'🎙️ Unmute':'🔇 Mute'}</button>`:''}</div>`;}
+ else{h+=`<div class="row">${p.user&&!p.bot?`<button onclick="giftTo=${seat};closeModal();openGift()">🎁 Gift</button><button class="sec" onclick="addFriend('${esc(p.user)}')">➕ Friend</button>`:''}${p.user&&!p.bot?`<button class="sec" onclick="bondMenu('${esc(p.user)}')">🤝 Relationship</button>`:''}${!p.bot?`<button class="sec" onclick="reportP(${seat})">🚩 Report</button>`:''}</div>`;
+  if(me.host){h+=`<div class="small" style="margin-top:8px">Host controls</div><div class="row">${p.chair!=null?`<button class="sec" onclick="api('kickvoice',{seat:${seat}});closeModal()">⬇ Remove from chair</button>`:''}${p.voice||p.hostMuted?`<button class="sec" onclick="api('hostmute',{seat:${seat},on:${!p.hostMuted}});closeModal()">${p.hostMuted?'🎙️ Allow mic':'🔇 Mute'}</button>`:''}<button class="sec" style="background:#7a1f1f" onclick="api('kick',{seat:${seat}});closeModal()">⛔ Remove from room</button></div>`;}}
+ modal(mine?'My seat':'Profile',h);}
+async function standUp(){closeModal();wasOn=false;stopVoice();await api('stand');}
+async function addFriend(u){const r=await api('friend',{username:u});toast(r.error?'⚠ '+r.error:'Friend added');closeModal();}
+function reportP(seat){closeModal();const r=prompt('Reason?');if(r)api('report',{seat,reason:r});}
+function bondMenu(u){if(!auth)return toast('Login first');modal('🤝 Relationship with '+u,['brother','friend','love'].map(t=>`<div class="bond ${t}" style="margin:8px 0;cursor:pointer;padding:10px 14px" onclick="sendBond('${esc(u)}','${t}')"><span class="m">${BOND[t].e} ${BOND[t].ar} / ${BOND[t].en}</span></div>`).join('')+'<p class="small">They must accept your request.</p>');}
+async function sendBond(u,t){const r=await ecoCall('bond',{op:'propose',username:u,type:t});if(r.ok){closeModal();toast('Request sent ✔');}}
+window.chairTap=chairTap;window.sitAt=sitAt;window.profile=profile;window.standUp=standUp;window.addFriend=addFriend;window.reportP=reportP;window.bondMenu=bondMenu;window.sendBond=sendBond;window.api=api;
+$('cfg').onclick=()=>modal('🪑 Number of chairs',[8,12,16,20].map(n=>`<button class="${(S.chairs||8)===n?'':'sec'}" style="width:100%" onclick="api('setchairs',{n:${n}});closeModal()">${n} chairs${(S.chairs||8)===n?' ✓':''}</button>`).join('')+'<p class="small">Room capacity follows the chairs. People on removed chairs stand up.</p>');
+// speaking indicators
+const AC=window.AudioContext||window.webkitAudioContext;let actx=null;const spk={};
+function watch(seat,stream){try{actx=actx||new AC();const src=actx.createMediaStreamSource(stream);const an=actx.createAnalyser();an.fftSize=256;src.connect(an);spk[seat]={an,buf:new Uint8Array(an.frequencyBinCount)};}catch{}}
+setInterval(()=>{if(!S)return;for(const s in spk){const o=spk[s];o.an.getByteTimeDomainData(o.buf);let m=0;for(const v of o.buf)m=Math.max(m,Math.abs(v-128));const p=S.players.find(x=>x.seat==s);const el=p&&p.chair!=null&&document.getElementById('ch'+p.chair);if(el)el.classList.toggle('speak',m>12&&!p.muted);}},150);
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- Stage 3: voice (WebRTC mesh, free STUN) ----
+let wasOn=false,local=null,pcs={},pend={};const CFG={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+const sig=(to,data)=>api('signal',{to,data});
+function mkpc(seat){if(pcs[seat])return pcs[seat];const pc=new RTCPeerConnection(CFG);pcs[seat]=pc;pend[seat]=[];
+ local.getTracks().forEach(t=>pc.addTrack(t,local));
+ pc.onicecandidate=e=>{if(e.candidate)sig(seat,{ice:e.candidate})};
+ pc.ontrack=e=>{let a=document.getElementById('au'+seat);if(!a){a=document.createElement('audio');a.id='au'+seat;a.autoplay=true;a.playsInline=true;$('audios').appendChild(a);}a.srcObject=e.streams[0];watch(seat,e.streams[0]);a.play().catch(()=>{});};
+ pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'||pc.connectionState==='closed'){try{pc.close()}catch{}if(pcs[seat]===pc)delete pcs[seat];}};
+ return pc;}
+async function offerTo(seat){const pc=mkpc(seat);const o=await pc.createOffer();await pc.setLocalDescription(o);sig(seat,{sdp:pc.localDescription});}
+async function onSignal(m){if(!local)return;const pc=mkpc(m.from);
+ if(m.data.sdp){await pc.setRemoteDescription(m.data.sdp);for(const c of pend[m.from]||[])pc.addIceCandidate(c).catch(()=>{});pend[m.from]=[];
+  if(m.data.sdp.type==='offer'){const a=await pc.createAnswer();await pc.setLocalDescription(a);sig(m.from,{sdp:pc.localDescription});}}
+ else if(m.data.ice){if(pc.remoteDescription)pc.addIceCandidate(m.data.ice).catch(()=>{});else(pend[m.from]=pend[m.from]||[]).push(m.data.ice);}}
+function voiceSync(){const me=S.players.find(p=>p.seat===S.you);const on=!!(me&&me.voice);
+ $('vjoin').textContent=on?'🎙️':'🎤';$('vjoin').style.outline=on?'2px solid #69f0ae':'none';$('vmute').style.display=on?'block':'none';
+ if(me&&local)local.getAudioTracks().forEach(t=>t.enabled=!me.muted);if(me)$('vmute').textContent=me.muted?'🎙️':'🔇';
+ if(on)wasOn=true;if(!on){if(local&&wasOn){wasOn=false;stopVoice();}return;}
+ if(!local)return;
+ S.players.forEach(p=>{if(p.seat===S.you)return;if(p.voice&&!pcs[p.seat]&&S.you<p.seat)offerTo(p.seat);if(!p.voice&&pcs[p.seat]){pcs[p.seat].close();delete pcs[p.seat];const a=document.getElementById('au'+p.seat);if(a)a.remove();}});}
+function stopVoice(){for(const k in spk)delete spk[k];document.querySelectorAll('.chair.speak').forEach(e=>e.classList.remove('speak'));Object.values(pcs).forEach(p=>p.close());pcs={};if(local)local.getTracks().forEach(t=>t.stop());local=null;$('audios').innerHTML='';}
+$('vjoin').onclick=async()=>{const me=S.players.find(p=>p.seat===S.you);
+ if(me&&me.voice){wasOn=false;stopVoice();return api('voice',{on:false});}
+ if(me.chair==null){const free=Array.from({length:S.chairs||8},(_,i)=>i).find(i=>!S.players.some(p=>p.chair===i)&&!(S.locked||[]).includes(i));if(free===undefined)return toast('No free chair');const r=await api('sit',{i:free});if(r.error)return toast('⚠ '+r.error);}
+ startMic();};
+$('vmute').onclick=async()=>{const me=S.players.find(p=>p.seat===S.you);const r=await api('mute',{on:!me.muted});if(r.error)toast('⚠ '+r.error);};
+
+// ---- Stage 4-6: wallet, gifts, shop, VIP, medals, CP, coin store, admin ----
+let ECO=null;const L=(o,k)=>o[k];
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600);}
+function modal(t,h){$('mt').textContent=t;$('mb').innerHTML=h;$('modal').style.display='flex';}
+function closeModal(){$('modal').style.display='none';}
+function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`🪙 ${m.coins} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
+async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)return;ECO=r;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;$('adminbtn').style.display=r.isAdmin?'inline-block':'none';updateWallet();draw();if((r.me.bondReq||[]).length)toast('🤝 '+r.me.bondReq.length+' relationship request(s): Bonds');}
+async function ecoCall(op,b){const r=await api('eco/'+op,b);if(r.error){toast('⚠ '+r.error);return r;}if(r.me){ECO.me=r.me;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;updateWallet();draw();}return r;}
+const price=c=>c?c+' 🪙':'free';
+function itemRow(it,mode){const m=ECO.me,own=m.inv.includes(it.id),eq=m.eq[it.type]===it.id;const ic={theme:'🎨',frame:'🖼️',bubble:'💬'}[it.type];
+ return `<div class="item"><span>${ic} ${it.name}</span>${own?`<button class="sec" onclick="act('equip','${it.id}')">${eq?'✓ on (remove)':'Equip'}</button>`:`<button onclick="act('buy','${it.id}')">${price(it.cost)}</button>`}</div>`;}
+const VIEWS={
+ async tasks(){await loadEco();const m=ECO.me;modal('📅 Activity center',`<div class="item"><span>Daily check-in (streak ${m.streak} 🔥)</span><button ${m.dailyDone?'disabled':''} onclick="act('daily')">${m.dailyDone?'Done':'Claim'}</button></div>`+
+  m.tasks.map(t=>`<div class="item"><span>${{play:'Play 3 games',win:'Win a game',gift:'Send a gift'}[t.id]} (${t.have}/${t.need}) +${t.reward}🪙</span><button ${t.claimed||t.have<t.need?'disabled':''} onclick="act('task','${t.id}')">${t.claimed?'Claimed':'Claim'}</button></div>`).join('')+`<p class="small">Games count when 2+ logged-in players finish a game together.</p>`);},
+ shop(){const g=t=>ECO.shop.filter(i=>i.type===t).map(i=>itemRow(i)).join('');modal('🛍️ Shop (🪙 '+ECO.me.coins+')','<b>Board themes</b>'+g('theme')+'<br><b>Avatar frames</b>'+g('frame')+'<br><b>Chat bubbles</b>'+g('bubble')+'<p class="small">You can also gift frames, bubbles and themes to friends from inside a room (🎁 Gift).</p>');},
+ bag(){const own=ECO.shop.filter(i=>ECO.me.inv.includes(i.id));modal('🎒 Backpack',own.map(i=>itemRow(i)).join('')||'-');},
+ vip(){const m=ECO.me;modal('👑 VIP',(m.vip.lvl?`<p>VIP ${m.vip.lvl} until ${new Date(m.vip.until).toLocaleDateString()}</p>`:'')+ECO.vipTiers.map(t=>`<div class="item"><span style="color:${t.color}">👑 VIP ${t.lvl} · 30 days · +${t.lvl*50}% daily bonus, colored crown</span><button onclick="act('vip',${t.lvl})">${t.cost} 🪙</button></div>`).join(''));},
+ medals(){const m=ECO.me;const have=new Set(m.medals.map(x=>x.id));modal('🏅 Medals',`<div class="grid">${m.allMedals.map(x=>`<div class="gift" style="${have.has(x.id)?'':'opacity:.3'}"><b>${x.emoji}</b>${x.name}</div>`).join('')}</div><p class="small">Games: ${m.stats.played} · Wins: ${m.stats.won} · Gifts sent: ${m.stats.giftsSent} · Wealth ${m.wealth} · Charm ${m.charm}</p>`);},
+ bonds(){const m=ECO.me;const L=(m.bonds||[]).map(b=>`<div class="bond ${b.type}" style="margin:6px 0"><span class="m">${BOND[b.type].e} ${esc(b.with)} · ${BOND[b.type].ar} / ${BOND[b.type].en}</span><button class="sec" style="padding:2px 10px;margin:0" onclick="act('bondrm','${esc(b.with)}')">✕</button></div>`).join('')||'<div class="small">No relationships yet</div>';const Q=(m.bondReq||[]).map(q=>`<div class="item"><span>${BOND[q.type].e} ${esc(q.from)} · ${BOND[q.type].ar}</span><span><button onclick="act('bondyes','${esc(q.from)}')">Accept</button> <button class="sec" onclick="act('bondno','${esc(q.from)}')">No</button></span></div>`).join('');modal('🤝 Relationships',(Q?'<b>Requests</b>'+Q+'<hr style="opacity:.2">':'')+L+'<hr style="opacity:.2"><input id="bu" placeholder="username"><div class="row">'+['brother','friend','love'].map(t=>`<button class="sec" onclick="act('bondsend','${t}')">${BOND[t].e} ${BOND[t].ar}</button>`).join('')+'</div><p class="small">Brotherhood, friendship or love. The other person must accept. Each type has its own badge in the room.</p>');},
+ cp(){const m=ECO.me;modal('💞 CP (couple)',(m.cp?`<p>❤️ ${esc(m.cp)}</p><button class="sec" onclick="act('cp','break')">Break up</button>`:`<input id="cpname" placeholder="username"><button onclick="act('cp','propose',document.getElementById('cpname').value)">Propose (520 🪙)</button>`)+m.cpReq.map(n=>`<div class="item"><span>💌 ${esc(n)}</span><span><button onclick="act('cp','accept','${esc(n)}')">Accept</button> <button class="sec" onclick="act('cp','decline','${esc(n)}')">No</button></span></div>`).join(''));},
+ coins(){modal('🪙 Buy coins',ECO.packs.map(p=>`<div class="item"><span>🪙 ${p.coins}</span><button onclick="act('checkout','${p.id}')">$${p.usd}</button></div>`).join('')+`<p class="small">Real payments are not connected yet. Coins are virtual, for use inside the app only, and cannot be cashed out.</p><div id="orders"></div>`);},
+ async agents(){const r=await api('eco/agents');if(r.error)return toast(r.error);const mine=r.mine;modal('🤝 Agents',`<p class="small">Agents are approved resellers. Contact an agent directly to buy coins; payment is arranged between you and the agent, outside this app.</p>`+(r.agents.map(a=>`<div class="item"><span>${a.avatar} ${esc(a.username)}</span><span class="small">${esc(a.contact)}</span></div>`).join('')||'<div class="small">No agents yet</div>')+`<hr>`+(mine&&mine.status==='approved'?`<b>You are an agent</b><div class="row"><input id="tu" placeholder="username"><input id="tc" type="number" placeholder="coins"><button onclick="act('transfer')">Send</button></div>`:mine&&mine.status==='pending'?'<p>Application pending approval</p>':`<input id="ac" placeholder="How users contact you (WhatsApp / Telegram)"><button onclick="act('agentapply')">Apply to become an agent</button>`)+(r.exchange?`<p class="small">💎 ${r.me.diamonds} gift earnings. Exchange with an agent:</p><div class="row"><input id="xa" placeholder="agent username"><input id="xd" type="number" placeholder="💎"><button onclick="act('exchange')">Send</button></div>`:'<div class="small">💎 '+r.me.diamonds+' gift earnings</div>'));},
+ async admin(){const r=await api('admin/overview');if(r.error)return toast(r.error);modal('🛡️ Admin',`<p>Users ${r.users} · Rooms ${r.rooms} (${r.playing} playing) · Coins in circulation ${r.coinsInCirculation}</p><b>Top spenders</b>`+r.top.map(t=>`<div class="item"><span>${esc(t.username)} · ${t.wealth} spent · ${t.coins}🪙 ${t.banned?'🚫':''}</span><span><button class="sec" onclick="act('ban','${esc(t.username)}',${!t.banned})">${t.banned?'Unban':'Ban'}</button></span></div>`).join('')+`<br><b>Agent applications</b>${r.pendingAgents.map(x=>`<div class="item"><span>${esc(x.username)} · ${esc(x.contact)}</span><span><button onclick="act('agentok','${esc(x.username)}',true)">Approve</button> <button class="sec" onclick="act('agentok','${esc(x.username)}',false)">No</button></span></div>`).join('')||'-'}<br><b>Recent transfers</b>${r.transfers.slice(-8).map(x=>`<div class="small">${esc(x.from)} → ${esc(x.to)}: ${x.coins}</div>`).join('')||'-'}<br><b>Reports (${r.reports.length})</b>`+r.reports.map((x,i)=>`<div class="item"><span>${esc(x.by)} → ${esc(x.target||'?')}: ${esc(x.reason)}</span><span><button class="sec" onclick="act('ban','${esc(x.target||'')}',true)">Ban</button> <button class="sec" onclick="act('dismiss',${i})">✓</button></span></div>`).join('')+`<br><div class="row"><input id="gu" placeholder="username"><input id="gc" placeholder="coins"><button onclick="act('grant')">Grant</button></div>`);}
+};
+async function act(op,a,b2){
+ if(op==='view'){if(!ECO)await loadEco();if(!ECO)return toast('Login first');return VIEWS[a]();}
+ if(op==='daily'){const r=await ecoCall('daily');if(r.ok){toast('+'+r.reward+' 🪙');VIEWS.tasks();}}
+ else if(op==='task'){const r=await ecoCall('task',{task:a});if(r.ok){toast('+'+r.reward+' 🪙');VIEWS.tasks();}}
+ else if(op==='buy'){const r=await ecoCall('buy',{item:a});if(r.ok){toast('Bought');(ECO.me.inv.length,VIEWS.shop());}}
+ else if(op==='equip'){const r=await ecoCall('equip',{item:a});if(r.ok)VIEWS.bag();}
+ else if(op==='vip'){const r=await ecoCall('vip',{lvl:a});if(r.ok){toast('VIP!');VIEWS.vip();}}
+ else if(op==='cp'){const r=await ecoCall('cp',{op:a,username:b2});if(r.ok){await loadEco();VIEWS.cp();}}
+ else if(op==='checkout'){const r=await ecoCall('checkout',{pack:a});if(r.error==='payments_not_connected')toast('Payments are not connected yet (coming soon)');
+  else if(r.provider==='test'){const p=await ecoCall('testpay',{order:r.order});if(p.ok)toast('TEST purchase: +'+p.credited+' 🪙');}}
+ else if(op==='bondsend'){const r=await ecoCall('bond',{op:'propose',username:document.getElementById('bu').value,type:a});if(r.ok){toast('Request sent');VIEWS.bonds();}}
+ else if(op==='bondyes'||op==='bondno'){const r=await ecoCall('bond',{op:op==='bondyes'?'accept':'decline',username:a});if(r.ok){await loadEco();VIEWS.bonds();}}
+ else if(op==='bondrm'){const r=await ecoCall('bond',{op:'remove',username:a});if(r.ok)VIEWS.bonds();}
+ else if(op==='agentapply'){const r=await ecoCall('agentapply',{contact:document.getElementById('ac').value});if(r.ok)VIEWS.agents();}
+ else if(op==='transfer'){const r=await ecoCall('transfer',{to:document.getElementById('tu').value,coins:document.getElementById('tc').value});if(r.ok){toast('Sent');VIEWS.agents();}}
+ else if(op==='exchange'){const r=await ecoCall('exchange',{agent:document.getElementById('xa').value,diamonds:document.getElementById('xd').value});if(r.ok){toast('Sent');VIEWS.agents();}}
+ else if(op==='agentok'){await api('admin/agent',{username:a,approve:b2});VIEWS.admin();}
+ else if(op==='ban'){await api('admin/ban',{username:a,on:b2});VIEWS.admin();}
+ else if(op==='dismiss'){await api('admin/dismiss',{index:a});VIEWS.admin();}
+ else if(op==='grant'){const r=await api('admin/grant',{username:document.getElementById('gu').value,coins:document.getElementById('gc').value});toast(r.error||('Coins: '+r.coins));}
+}
+window.act=act;
+// gifts in room
+let giftTo=null;
+function pillClickOld(seat){if(seat===S.you)return;const p=S.players.find(x=>x.seat===seat);if(p&&!p.bot){const r=prompt('Report '+p.name+'? Type a reason (Cancel = open gift menu)');if(r)api('report',{seat,reason:r});else{giftTo=seat;openGift();}}}
+async function openGift(){if(!auth)return toast('Login to send gifts');if(!ECO)await loadEco();const rec=S.players.filter(p=>p.user&&p.seat!==S.you&&!p.bot);if(!rec.length)return toast('No logged-in player to gift');if(!rec.find(p=>p.seat===giftTo))giftTo=rec[0].seat;
+ modal('🎁 Gift · 🪙 '+ECO.me.coins,`<div class="pl">${rec.map(p=>`<span class="pill" style="background:${COL[p.seat]};${p.seat===giftTo?'outline:3px solid #fff':''}" onclick="giftTo=${p.seat};openGift()">${esc(p.name)}</span>`).join('')}</div><div class="grid">${ECO.gifts.map(g=>`<div class="gift" onclick="sendGift('${g.id}')"><b>${g.emoji}</b>${g.name}<br>${g.cost}🪙</div>`).join('')}</div><div class="row" style="margin-top:8px"><span class="small">x</span><input id="gq" type="number" min="1" max="99" value="1" style="flex:0 0 70px"></div><br><b>Items</b>`+ECO.shop.filter(i=>i.cost>0).map(i=>`<div class="item"><span>${{theme:'🎨',frame:'🖼️',bubble:'💬'}[i.type]} ${i.name}</span><button onclick="sendGift('${i.id}')">${i.cost} 🪙</button></div>`).join(''));}
+window.openGift=openGift;window.pillClick=profile;
+async function sendGift(id){const r=await api('gift',{to:giftTo,gift:id,qty:+(document.getElementById('gq')||{value:1}).value});if(r.error)toast('⚠ '+r.error);else{closeModal();loadEco();}}
+window.sendGift=sendGift;$('giftbtn').onclick=openGift;
+function chEl(seat){const p=S&&S.players.find(x=>x.seat===seat);return p&&p.chair!=null?document.getElementById('ch'+p.chair):null}
+function giftFx(g){const f=S&&S.players.find(p=>p.seat===g.from),t=S&&S.players.find(p=>p.seat===g.to);
+ if(g.big){const d=document.createElement('div');d.className='bigfx';d.innerHTML=`<span>${g.emoji}</span>${esc(f?f.name:'')} → ${esc(t?t.name:'')}`;document.body.appendChild(d);setTimeout(()=>d.remove(),3000);}
+ const a=chEl(g.from)||$('bar'),b=chEl(g.to);if(!b||!a.getBoundingClientRect){if(g.big)return;for(let i=0;i<Math.min(g.qty,12);i++){const d=document.createElement('div');d.className='fly';d.textContent=g.emoji;d.style.left=(10+Math.random()*80)+'vw';d.style.bottom='10vh';d.style.animationDelay=(i*.12)+'s';document.body.appendChild(d);setTimeout(()=>d.remove(),2600+i*120);}return;}
+ const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();
+ for(let i=0;i<Math.min(g.qty,10);i++){const d=document.createElement('div');d.textContent=g.emoji;d.style.cssText='position:fixed;z-index:18;pointer-events:none;font-size:34px;left:'+(ra.left+ra.width/2-17)+'px;top:'+(ra.top+ra.height/2-17)+'px';document.body.appendChild(d);
+  const dx=rb.left+rb.width/2-(ra.left+ra.width/2),dy=rb.top+rb.height/2-(ra.top+ra.height/2);
+  const an=d.animate([{transform:'translate(0,0) scale(.6)',opacity:0},{opacity:1,offset:.15},{transform:`translate(${dx/2}px,${dy/2-60}px) scale(1.5) rotate(180deg)`,offset:.6},{transform:`translate(${dx}px,${dy}px) scale(1) rotate(360deg)`,opacity:1,offset:.9},{transform:`translate(${dx}px,${dy}px) scale(2.2)`,opacity:0}],{duration:1500,delay:i*140,fill:'both'});an.onfinish=()=>d.remove();}
+ b.classList.add('recv');setTimeout(()=>b.classList.remove('recv'),2200);}
+
+// ---- sign-up by email / phone / Facebook ----
+const COUNTRIES="Afghanistan|93,Albania|355,Algeria|213,American Samoa|1684,Andorra|376,Angola|244,Anguilla|1264,Antigua and Barbuda|1268,Argentina|54,Armenia|374,Aruba|297,Australia|61,Austria|43,Azerbaijan|994,Bahamas|1242,Bahrain|973,Bangladesh|880,Barbados|1246,Belarus|375,Belgium|32,Belize|501,Benin|229,Bermuda|1441,Bhutan|975,Bolivia|591,Bosnia and Herzegovina|387,Botswana|267,Brazil|55,British Virgin Islands|1284,Brunei|673,Bulgaria|359,Burkina Faso|226,Burundi|257,Cambodia|855,Cameroon|237,Canada|1,Cape Verde|238,Cayman Islands|1345,Central African Republic|236,Chad|235,Chile|56,China|86,Colombia|57,Comoros|269,Congo (Brazzaville)|242,Congo (DRC)|243,Cook Islands|682,Costa Rica|506,Croatia|385,Cuba|53,Curacao|599,Cyprus|357,Czechia|420,Denmark|45,Djibouti|253,Dominica|1767,Dominican Republic|1809,Ecuador|593,Egypt|20,El Salvador|503,Equatorial Guinea|240,Eritrea|291,Estonia|372,Eswatini|268,Ethiopia|251,Faroe Islands|298,Fiji|679,Finland|358,France|33,French Guiana|594,French Polynesia|689,Gabon|241,Gambia|220,Georgia|995,Germany|49,Ghana|233,Gibraltar|350,Greece|30,Greenland|299,Grenada|1473,Guadeloupe|590,Guam|1671,Guatemala|502,Guernsey|44,Guinea|224,Guinea-Bissau|245,Guyana|592,Haiti|509,Honduras|504,Hong Kong|852,Hungary|36,Iceland|354,India|91,Indonesia|62,Iran|98,Iraq|964,Ireland|353,Isle of Man|44,Israel|972,Italy|39,Ivory Coast|225,Jamaica|1876,Japan|81,Jersey|44,Jordan|962,Kazakhstan|7,Kenya|254,Kiribati|686,Kosovo|383,Kuwait|965,Kyrgyzstan|996,Laos|856,Latvia|371,Lebanon|961,Lesotho|266,Liberia|231,Libya|218,Liechtenstein|423,Lithuania|370,Luxembourg|352,Macau|853,Madagascar|261,Malawi|265,Malaysia|60,Maldives|960,Mali|223,Malta|356,Marshall Islands|692,Martinique|596,Mauritania|222,Mauritius|230,Mayotte|262,Mexico|52,Micronesia|691,Moldova|373,Monaco|377,Mongolia|976,Montenegro|382,Montserrat|1664,Morocco|212,Mozambique|258,Myanmar|95,Namibia|264,Nauru|674,Nepal|977,Netherlands|31,New Caledonia|687,New Zealand|64,Nicaragua|505,Niger|227,Nigeria|234,North Korea|850,North Macedonia|389,Northern Mariana Islands|1670,Norway|47,Oman|968,Pakistan|92,Palau|680,Palestine|970,Panama|507,Papua New Guinea|675,Paraguay|595,Peru|51,Philippines|63,Poland|48,Portugal|351,Puerto Rico|1787,Qatar|974,Reunion|262,Romania|40,Russia|7,Rwanda|250,Saint Kitts and Nevis|1869,Saint Lucia|1758,Saint Vincent|1784,Samoa|685,San Marino|378,Sao Tome and Principe|239,Saudi Arabia|966,Senegal|221,Serbia|381,Seychelles|248,Sierra Leone|232,Singapore|65,Sint Maarten|1721,Slovakia|421,Slovenia|386,Solomon Islands|677,Somalia|252,South Africa|27,South Korea|82,South Sudan|211,Spain|34,Sri Lanka|94,Sudan|249,Suriname|597,Sweden|46,Switzerland|41,Syria|963,Taiwan|886,Tajikistan|992,Tanzania|255,Thailand|66,Timor-Leste|670,Togo|228,Tonga|676,Trinidad and Tobago|1868,Tunisia|216,Turkey|90,Turkmenistan|993,Turks and Caicos|1649,Tuvalu|688,Uganda|256,Ukraine|380,United Arab Emirates|971,United Kingdom|44,United States|1,Uruguay|598,US Virgin Islands|1340,Uzbekistan|998,Vanuatu|678,Vatican City|39,Venezuela|58,Vietnam|84,Western Sahara|212,Yemen|967,Zambia|260,Zimbabwe|263".split(',').map(x=>x.split('|'));
+let AUTHCFG=null;fetch('/api/auth/config',{method:'POST',body:'{}'}).then(r=>r.json()).then(c=>{AUTHCFG=c;if(c.test)$('testbox').style.display='block';});
+async function testEnter(admin){finishAuth(await authPost('test',{admin}));}
+window.testEnter=testEnter;
+async function authPost(path,b){return fetch('/api/auth/'+path,{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());}
+function finishAuth(r){if(r.error){toast('⚠ '+r.error);return false;}auth=r.auth;localStorage.setItem('ludoAuth',auth);closeModal();acct();return true;}
+function altAuth(kind){
+ if(kind==='fb'){return fbLogin();}
+ const isP=kind==='phone';
+ modal(isP?'📱 Phone':'✉️ Email',`<div id="amsg" style="min-height:22px;font-weight:bold"></div><div id="astep2" style="display:none;background:#143d2a;border-radius:12px;padding:10px;margin-bottom:8px"><div id="adev" style="font-size:15px"></div><input id="acode" inputmode="numeric" maxlength="6" placeholder="كود / Code (6 digits)" style="font-size:24px;text-align:center;letter-spacing:6px"><button id="averify" style="width:100%">✅ Verify & continue / تأكيد</button></div><input id="aun" maxlength="16" placeholder="username (new accounts)">`+(isP?`<div class="row"><select id="acc" style="flex:1.3;border-radius:10px;padding:8px">${COUNTRIES.map(c=>`<option value="${c[1]}"${c[0]==='Morocco'?' selected':''}>${c[0]} +${c[1]}</option>`).join('')}<option value="">Other (type full +number)</option></select><input id="at" type="tel" placeholder="number" style="flex:1.3"></div>`:`<input id="at" type="email" placeholder="email">`)+`<button id="asend" style="width:100%">Send code / إرسال الكود</button>`);
+ const target=()=>{let v=$('at').value.trim();if(!isP)return v;if(v.startsWith('+')||v.startsWith('00'))return v;const cc=$('acc').value;return '+'+cc+v.replace(/^0+/,'').replace(/[^\d]/g,'');};
+ const msg=(t,bad)=>{$('amsg').textContent=t;$('amsg').style.color=bad?'#ff8a80':'#b9f6ca';};
+ $('asend').onclick=async()=>{msg('...');$('asend').disabled=true;let r;try{r=await authPost('start/'+kind,{target:target()});}catch{r={error:'network_error'};}$('asend').disabled=false;
+  if(r.error){const t={bad_phone:'Invalid number. Use digits only after the country code.',bad_email:'Invalid email.',wait_30s:'Wait 30 seconds, then send again.'}[r.error]||r.error;msg('⚠ '+t,true);if(r.error==='wait_30s')$('astep2').style.display='block';return;}
+  $('astep2').style.display='block';$('adev').innerHTML=r.devCode?'<b>TEST MODE</b> (no real SMS/email). Your code:<div style="font-size:36px;letter-spacing:8px;text-align:center">'+r.devCode+'</div>':'Code sent to '+esc(target())+'. Type it below.';
+  if(r.devCode)$('acode').value=r.devCode;msg(r.exists?'Account found: you will log in.':'New account: enter a username below if you have not.');$('astep2').scrollIntoView({block:'center'});$('acode').focus();};
+ $('averify').onclick=async()=>{const r=await authPost('verify/'+kind,{target:target(),code:$('acode').value,username:$('aun').value,avatar:$('av').value});
+  if(r.error){const t={bad_username:'Pick a username: 3-16 letters/digits, no spaces.',username_taken:'That username is taken, pick another.',wrong_code:'Wrong code.',code_expired:'Code expired, send a new one.'}[r.error]||r.error;msg('⚠ '+t,true);if(r.needUsername||r.error==='bad_username'||r.error==='username_taken')$('aun').focus();return;}finishAuth(r);};
+}
+window.altAuth=altAuth;
+async function fbLogin(){
+ if(!AUTHCFG||!AUTHCFG.facebook)return modal('Facebook','<p><b>Facebook login is built but not switched on in this test copy.</b></p><p class="small">It needs a Facebook app (App ID + Secret, free) added to the server. Until then use Email or Phone (test codes show on screen).</p>');
+ await new Promise(ok=>{if(window.FB)return ok();window.fbAsyncInit=()=>{FB.init({appId:AUTHCFG.facebook,version:'v19.0'});ok();};const sc=document.createElement('script');sc.src='https://connect.facebook.net/en_US/sdk.js';document.body.appendChild(sc);});
+ FB.login(async resp=>{if(!resp.authResponse)return;const u=prompt('Choose a username (new accounts)')||'';finishAuth(await authPost('facebook',{accessToken:resp.authResponse.accessToken,username:u,avatar:$('av').value}));},{scope:'public_profile'});
+}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+draw();acct();rooms();
+(function(){const h=location.hash.slice(1).toUpperCase(),old=JSON.parse(localStorage.getItem('ludo')||'{}');
+ if(h){$('joincode').value=h;$('name').value=old.name||'';if(old.code===h&&old.token)enter(h,old.token);}})();
+</script></body></html>
