@@ -1,0 +1,68 @@
+// Economy, levels, VIP, medals, shop, tasks, CP. All virtual, no real money.
+const GIFTS = [
+  { id: 'rose', name: 'Rose', emoji: '🌹', cost: 10 }, { id: 'heart', name: 'Heart', emoji: '💖', cost: 50 },
+  { id: 'cake', name: 'Cake', emoji: '🎂', cost: 100 }, { id: 'car', name: 'Sports car', emoji: '🏎️', cost: 500 },
+  { id: 'ring', name: 'Ring', emoji: '💍', cost: 1000 }, { id: 'castle', name: 'Castle', emoji: '🏰', cost: 2000 },
+  { id: 'rocket', name: 'Rocket', emoji: '🚀', cost: 5000 }, { id: 'lion', name: 'Golden lion', emoji: '🦁', cost: 10000 }
+];
+const SHOP = [
+  { id: 'theme_classic', type: 'theme', name: 'Classic', cost: 0, data: { colors: ['#e53935', '#43a047', '#fbc02d', '#1e88e5'], bg: '#1b1233' } },
+  { id: 'theme_ocean', type: 'theme', name: 'Ocean', cost: 300, data: { colors: ['#ff7043', '#26a69a', '#ffd54f', '#039be5'], bg: '#08304a' } },
+  { id: 'theme_sunset', type: 'theme', name: 'Sunset', cost: 300, data: { colors: ['#d81b60', '#7cb342', '#ffb300', '#5e35b1'], bg: '#4a1d2f' } },
+  { id: 'theme_neon', type: 'theme', name: 'Neon', cost: 600, data: { colors: ['#ff1744', '#00e676', '#ffea00', '#00b0ff'], bg: '#000' } },
+  { id: 'theme_royal', type: 'theme', name: 'Royal', cost: 1200, data: { colors: ['#b71c1c', '#1b5e20', '#f9a825', '#0d47a1'], bg: '#2b2100' } },
+  { id: 'frame_gold', type: 'frame', name: 'Gold frame', cost: 400, data: { color: '#ffd54f' } },
+  { id: 'frame_silver', type: 'frame', name: 'Silver frame', cost: 250, data: { color: '#cfd8dc' } },
+  { id: 'frame_fire', type: 'frame', name: 'Fire frame', cost: 800, data: { color: '#ff5722' } },
+  { id: 'frame_ice', type: 'frame', name: 'Ice frame', cost: 800, data: { color: '#4dd0e1' } },
+  { id: 'bubble_pink', type: 'bubble', name: 'Pink bubble', cost: 200, data: { color: '#f8bbd0' } },
+  { id: 'bubble_gold', type: 'bubble', name: 'Gold bubble', cost: 500, data: { color: '#ffe082' } },
+  { id: 'bubble_mint', type: 'bubble', name: 'Mint bubble', cost: 200, data: { color: '#b9f6ca' } }
+];
+const VIP = [
+  { lvl: 1, cost: 2000, color: '#cd7f32' }, { lvl: 2, cost: 5000, color: '#b0bec5' }, { lvl: 3, cost: 15000, color: '#ffd54f' },
+  { lvl: 4, cost: 40000, color: '#4dd0e1' }, { lvl: 5, cost: 100000, color: '#e040fb' }
+];
+const PACKS = [{ id: 'p1', coins: 1000, usd: 0.99 }, { id: 'p2', coins: 5500, usd: 4.99 }, { id: 'p3', coins: 12000, usd: 9.99 }, { id: 'p4', coins: 65000, usd: 49.99 }];
+const TASKS = [{ id: 'play', need: 3, reward: 50, key: 'played' }, { id: 'win', need: 1, reward: 100, key: 'won' }, { id: 'gift', need: 1, reward: 30, key: 'gifts' }];
+const MEDALS = [
+  { id: 'first_win', name: 'First win', emoji: '🥇', test: u => u.stats.won >= 1 },
+  { id: 'wins10', name: '10 wins', emoji: '🏆', test: u => u.stats.won >= 10 },
+  { id: 'games50', name: '50 games', emoji: '🎲', test: u => u.stats.played >= 50 },
+  { id: 'first_gift', name: 'Generous', emoji: '🎁', test: u => u.stats.giftsSent >= 1 },
+  { id: 'big_spender', name: 'Big spender', emoji: '💎', test: u => u.wealth >= 5000 },
+  { id: 'star', name: 'Star', emoji: '⭐', test: u => u.charm >= 2000 },
+  { id: 'streak7', name: '7-day streak', emoji: '🔥', test: u => u.streak >= 7 },
+  { id: 'vip', name: 'VIP', emoji: '👑', test: u => u.stats.vipBought >= 1 },
+  { id: 'couple', name: 'Couple', emoji: '💞', test: u => !!u.cp }
+];
+const FILTER = /\b(fuck|shit|bitch|asshole|dick)\b|كلب|حمار|زب|قحبة|ابن\s?الكلب/gi;
+
+const day = () => new Date().toISOString().slice(0, 10);
+const lvlOf = (v, k) => Math.floor(Math.sqrt(Math.max(0, v) / k)) + 1;
+function ensure(u) {
+  if (u.coins === undefined) Object.assign(u, { coins: 500, diamonds: 0, locked: 0, xp: 0, wealth: 0, charm: 0, streak: 0, lastDaily: '', vip: { lvl: 0, until: 0 }, medals: [], inv: ['theme_classic'], eq: { theme: 'theme_classic', frame: null, bubble: null }, cp: null, cpReq: [], banned: false });
+  u.bonds = u.bonds || []; u.bondReq = u.bondReq || [];
+  u.diamonds = u.diamonds || 0; u.locked = Math.min(u.locked || 0, u.coins);
+  u.stats = u.stats || { played: 0, won: 0, giftsSent: 0, vipBought: 0 };
+  u.tasks = u.tasks && u.tasks.day === day() ? u.tasks : { day: day(), played: 0, won: 0, gifts: 0, claimed: [] };
+  return u;
+}
+const vipLvl = u => (u.vip && u.vip.until > Date.now() ? u.vip.lvl : 0);
+const fix = u => { u.locked = Math.max(0, Math.min(u.locked || 0, u.coins)); };
+function medals(u) { for (const m of MEDALS) if (!u.medals.includes(m.id) && m.test(u)) u.medals.push(m.id); }
+function addXp(u, n) { u.xp += n; }
+function publicInfo(u) {
+  if (!u) return {};
+  ensure(u); const v = vipLvl(u), fr = SHOP.find(s => s.id === u.eq.frame), bu = SHOP.find(s => s.id === u.eq.bubble);
+  return { level: lvlOf(u.xp, 50), wealthLvl: lvlOf(u.wealth, 500), charmLvl: lvlOf(u.charm, 500), vip: v, vipColor: v ? VIP[v - 1].color : null, frame: fr ? fr.data.color : null, bubble: bu ? bu.data.color : null, cp: u.cp, bonds: u.bonds, medals: u.medals.length, agent: !!(u.agent && u.agent.status === 'approved') };
+}
+function me(u) {
+  ensure(u); medals(u);
+  return { coins: u.coins, locked: u.locked, diamonds: u.diamonds, xp: u.xp, level: lvlOf(u.xp, 50), nextXp: 50 * Math.pow(lvlOf(u.xp, 50), 2), wealth: u.wealth, wealthLvl: lvlOf(u.wealth, 500), charm: u.charm, charmLvl: lvlOf(u.charm, 500),
+    streak: u.streak, dailyDone: u.lastDaily === day(), vip: { lvl: vipLvl(u), until: u.vip.until }, medals: u.medals.map(id => { const m = MEDALS.find(x => x.id === id); return { id, name: m.name, emoji: m.emoji }; }),
+    allMedals: MEDALS.map(m => ({ id: m.id, name: m.name, emoji: m.emoji })), inv: u.inv, eq: u.eq, cp: u.cp, cpReq: u.cpReq, bonds: u.bonds, bondReq: u.bondReq, stats: u.stats,
+    tasks: TASKS.map(t => ({ id: t.id, need: t.need, reward: t.reward, have: Math.min(u.tasks[t.key], t.need), claimed: u.tasks.claimed.includes(t.id) })),
+    theme: (SHOP.find(s => s.id === u.eq.theme) || SHOP[0]).data };
+}
+module.exports = { fix, GIFTS, SHOP, VIP, PACKS, TASKS, MEDALS, FILTER, day, lvlOf, ensure, vipLvl, medals, addXp, publicInfo, me };
