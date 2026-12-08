@@ -1,0 +1,377 @@
+// Ludo Rooms - Stage 1. Zero dependencies: node server.js  (PORT env, default 3000)
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const G = require('./game');
+const E = require('./economy');
+const ADMINS = (process.env.ADMIN_USERS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
+const PORT = process.env.PORT || 3000;
+const SEAT_ORDER = [0, 2, 1, 3]; // 2 players sit opposite
+const DATA = path.join(process.env.DATA_DIR || __dirname, 'data.json');
+let db = { users: {}, sessions: {} };
+try { db = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch {}
+let saveT = null; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(DATA, JSON.stringify(db), () => {}), 500); };
+const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+db.reports = db.reports || [];
+const userOf = tok => { const k = tok && db.sessions[tok]; const u = k && db.users[k]; return u && !u.banned ? E.ensure(u) : null; };
+const dbUser = name => name ? db.users[String(name).toLowerCase()] : null;
+const rooms = new Map();
+const rid = n => crypto.randomBytes(n).toString('hex');
+const newCode = () => { let c; do { c = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join(''); } while (rooms.has(c)); return c; };
+
+function createRoom() {
+  const r = { code: newCode(), players: [], status: 'lobby', stake: 0, public: false, status0: 0, pieces: G.newPieces(), turn: 0, dice: null, sixes: 0, movable: [], winners: [], chat: [], log: '', clients: new Set(), last: Date.now(), timer: null };
+  rooms.set(r.code, r); return r;
+}
+const gp = r => r.players.filter(p => !p.spec);
+const active = r => r.players.filter(p => !p.finished && !p.spec);
+function publicState(r, me) {
+  return {
+    code: r.code, public: r.public, stake: r.stake, pot: r.stake * gp(r).length, locked: r.locked || [], chairs: r.chairs || 8, status: r.status, turn: r.turn, dice: r.dice, movable: r.movable, pieces: r.pieces, winners: r.winners, log: r.log,
+    players: r.players.map(p => ({ seat: p.seat, name: p.name, avatar: p.avatar, voice: !!p.voice, muted: !!p.muted, user: p.user, ...E.publicInfo(dbUser(p.user)), bot: p.bot, host: p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, hostMuted: !!p.hostMuted, connected: p.bot || p.connected, finished: p.finished })),
+    chat: r.chat.slice(-60), you: me ? me.seat : null
+  };
+}
+function emit(r, name, data, token) { // SSE push plus a queue for clients that poll (tunnels/proxies that buffer SSE)
+  const payload = typeof data === 'string' ? data : JSON.stringify(data);
+  for (const c of r.clients) if (!token || c.token === token) c.res.write('event: ' + name + '\ndata: ' + payload + '\n\n');
+  for (const p of r.players) if ((!token || p.token === token) && p.pollAt > Date.now() - 15000) { (p.queue = p.queue || []).push({ ev: name, data: payload }); if (p.queue.length > 100) p.queue.shift(); }
+}
+function broadcast(r) {
+  r.last = Date.now();
+  for (const c of r.clients) { const me = r.players.find(p => p.token === c.token); c.res.write('data: ' + JSON.stringify(publicState(r, me)) + '\n\n'); }
+}
+function nextSeat(r) {
+  for (let i = 1; i <= 4; i++) { const s = (r.turn + i) % 4; const p = r.players.find(x => x.seat === s); if (p && !p.finished) return s; }
+  return r.turn;
+}
+function endTurn(r, extra) {
+  r.dice = null; r.movable = [];
+  if (!extra || r.sixes >= 3) { r.sixes = 0; r.turn = nextSeat(r); }
+  schedule(r);
+}
+function doRoll(r, p) {
+  r.dice = 1 + Math.floor(Math.random() * 6);
+  r.sixes = r.dice === 6 ? r.sixes + 1 : 0;
+  if (r.sixes >= 3) { r.log = p.name + ' rolled three 6s: turn lost'; r.sixes = 3; endTurn(r, false); return; }
+  r.movable = G.legalMoves(r.pieces, p.seat, r.dice);
+  r.log = p.name + ' rolled ' + r.dice;
+  if (!r.movable.length) { const d = r.dice; r.dice = d; broadcast(r); setTimeout(() => { if (r.status === 'playing') { r.log = p.name + ' has no move'; endTurn(r, false); broadcast(r); } }, 1200); return; }
+  schedule(r);
+}
+function doMove(r, p, piece) {
+  const roll = r.dice;
+  const res = G.applyMove(r.pieces, p.seat, piece, roll);
+  r.log = p.name + ' moved' + (res.captured.length ? ' and captured ' + res.captured.length : '');
+  let extra = roll === 6 || res.captured.length > 0 || res.finishedPiece;
+  if (G.hasWon(r.pieces, p.seat)) { p.finished = true; r.winners.push(p.seat); extra = false; r.log = p.name + ' finished #' + r.winners.length; if (r.stake) return endStake(r, p); }
+  if (active(r).filter(x => !x.bot).length === 0 || active(r).length <= 1) {
+    if (active(r).length === 1) { const left = active(r)[0]; left.finished = true; r.winners.push(left.seat); }
+    r.status = 'finished'; r.dice = null; r.movable = []; awardGame(r); return;
+  }
+  endTurn(r, extra);
+}
+function awardGame(r) {
+  const accts = gp(r).filter(p => p.user && dbUser(p.user)); if (accts.length < 2 || r.awarded) return; r.awarded = true;
+  for (const p of accts) { const u = E.ensure(dbUser(p.user)); u.stats.played++; u.tasks.played++; E.addXp(u, 10); u.coins += 10;
+    if (r.winners[0] === p.seat) { u.stats.won++; u.tasks.won++; u.coins += 50; E.addXp(u, 30); } E.medals(u); }
+  save();
+}
+function schedule(r) { // drive bots / disconnected players
+  clearTimeout(r.timer);
+  if (r.status !== 'playing') return;
+  const p = r.players.find(x => x.seat === r.turn);
+  if (!p) return;
+  const delay = p.bot ? +(process.env.BOT_MS || 900) : (p.connected ? +(process.env.TURN_MS || 25000) : 3000); // idle or offline humans are auto-played
+  r.timer = setTimeout(() => {
+    if (r.status !== 'playing') return;
+    if (r.dice === null) doRoll(r, p);
+    else if (r.movable.length) doMove(r, p, G.botChoose(r.pieces, p.seat, r.dice, r.movable));
+    broadcast(r);
+  }, delay);
+}
+const STAKES = [0, 100, 500, 1000, 5000], FEE = 0.1;
+function escrow(r, acct) { if (!r.stake) return null; if (!acct) return 'login_required_for_stake'; if (acct.coins < r.stake) return 'not_enough_coins'; acct.coins -= r.stake; return null; }
+function refund(r, p) { if (r.stake && p.user && !p.bot) { const u = dbUser(p.user); if (u) u.coins += r.stake; } }
+function endStake(r, w) {
+  const pot = r.stake * gp(r).length, win = Math.floor(pot * (1 - FEE)); db.house = (db.house || 0) + (pot - win);
+  const u = dbUser(w.user); if (u) { u.coins += win; u.locked = (u.locked || 0) + win; } r.log = w.name + ' won ' + win + ' 🪙'; r.status = 'finished'; r.dice = null; r.movable = []; awardGame(r); save();
+}
+function addPlayer(r, name, bot, acct, spec) {
+  if (!spec && gp(r).length >= 4) return null;
+  if (spec && r.players.length >= (r.chairs || 8)) return null;
+  const seat = spec ? Array.from({ length: 20 }, (_, i) => i + 4).find(s => !r.players.some(p => p.seat === s)) : SEAT_ORDER.find(s => !r.players.some(p => p.seat === s));
+  const p = { token: rid(12), name: acct ? acct.username : String(name || 'Player').slice(0, 16), avatar: acct ? acct.avatar : (bot ? '🤖' : '🙂'), user: acct ? acct.username : null, seat, bot: !!bot, host: r.players.length === 0, spec: !!spec, chair: null, connected: true, finished: false };
+  if (p.host) p.chair = 0;
+  r.players.push(p); return p;
+}
+
+const body = req => new Promise(ok => { let d = ''; req.on('data', c => { d += c; if (d.length > 1e5) req.destroy(); }); req.on('end', () => { try { ok(JSON.parse(d || '{}')); } catch { ok({}); } }); });
+const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+
+// Idempotent: a paid order credits coins exactly once. Call only after a provider-verified payment (webhook) or in test mode.
+function creditOrder(o) { if (o.status === 'paid') return 0; const u = dbUser(o.user); if (!u) return 0; E.ensure(u).coins += o.coins; o.status = 'paid'; o.paidAt = Date.now(); save(); return o.coins; }
+function ecoApi(url, b, res) {
+  const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
+  const A = url.split('/')[3]; const ok = extra => { E.fix(u); save(); return send(res, 200, Object.assign({ ok: true, me: E.me(u) }, extra || {})); };
+  const bad = e => send(res, 400, { error: e });
+  if (url.startsWith('/api/admin/')) {
+    if (!ADMINS.includes(u.username.toLowerCase())) return send(res, 403, { error: 'not_admin' });
+    const t = dbUser(b.username);
+    if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+    if (!t && A !== 'dismiss') return bad('user_not_found');
+    if (A === 'ban') { t.banned = !!b.on; if (b.on) for (const k of Object.keys(db.sessions)) if (db.sessions[k] === t.username.toLowerCase()) delete db.sessions[k]; save(); return send(res, 200, { ok: true }); }
+    if (A === 'grant') { E.ensure(t); t.coins += Math.max(-1e6, Math.min(1e6, parseInt(b.coins) || 0)); save(); return send(res, 200, { ok: true, coins: t.coins }); }
+    if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; save(); return send(res, 200, { ok: true }); }
+    if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
+    return bad('unknown');
+  }
+  if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()) });
+  if (A === 'daily') {
+    if (u.lastDaily === E.day()) return bad('already_claimed');
+    const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); u.streak = u.lastDaily === y ? u.streak + 1 : 1; u.lastDaily = E.day();
+    const v = E.vipLvl(u), reward = Math.round((50 + Math.min(u.streak, 7) * 10) * (1 + 0.5 * v)); u.coins += reward; E.addXp(u, 5); return ok({ reward });
+  }
+  if (A === 'task') { const t = E.TASKS.find(x => x.id === b.task); if (!t || u.tasks.claimed.includes(t.id) || u.tasks[t.key] < t.need) return bad('not_ready'); u.tasks.claimed.push(t.id); u.coins += t.reward; return ok({ reward: t.reward }); }
+  if (A === 'buy') { const it = E.SHOP.find(x => x.id === b.item); if (!it) return bad('no_item'); if (u.inv.includes(it.id)) return bad('owned'); if (u.coins < it.cost) return bad('not_enough_coins'); u.coins -= it.cost; u.wealth += it.cost; u.inv.push(it.id); return ok(); }
+  if (A === 'equip') { const it = E.SHOP.find(x => x.id === b.item); const type = it ? it.type : b.type; if (!['theme', 'frame', 'bubble'].includes(type)) return bad('bad_type');
+    if (it && !u.inv.includes(it.id)) return bad('not_owned'); u.eq[type] = it ? it.id : null; if (type === 'theme' && !it) u.eq.theme = 'theme_classic'; return ok(); }
+  if (A === 'vip') { const t = E.VIP.find(x => x.lvl === b.lvl); if (!t) return bad('no_tier'); if (t.lvl < E.vipLvl(u)) return bad('lower_than_current'); if (u.coins < t.cost) return bad('not_enough_coins');
+    u.coins -= t.cost; u.wealth += t.cost; u.vip = { lvl: t.lvl, until: Math.max(Date.now(), u.vip.until || 0) + 30 * 864e5 }; u.stats.vipBought++; return ok(); }
+  if (A === 'bond') {
+    const TYPES = ['brother', 'friend', 'love']; const t = dbUser(b.username); const op = b.op;
+    if (op === 'propose') { if (!t || t === u) return bad('user_not_found'); E.ensure(t); if (!TYPES.includes(b.type)) return bad('bad_type');
+      if (u.bonds.some(x => x.with === t.username)) return bad('already_bonded'); if (t.bondReq.some(x => x.from === u.username)) return bad('already_sent');
+      if (u.bonds.length >= 6 || t.bonds.length >= 6) return bad('too_many_bonds'); if (b.type === 'love' && (u.bonds.some(x => x.type === 'love') || t.bonds.some(x => x.type === 'love'))) return bad('already_has_love_bond');
+      t.bondReq.push({ from: u.username, type: b.type }); return ok(); }
+    if (op === 'accept' || op === 'decline') { const q = u.bondReq.find(x => x.from === b.username); if (!q) return bad('no_request'); u.bondReq = u.bondReq.filter(x => x !== q); const f = dbUser(q.from);
+      if (op === 'accept' && f) { E.ensure(f); if (u.bonds.some(x => x.with === f.username) || (q.type === 'love' && (u.bonds.some(x => x.type === 'love') || f.bonds.some(x => x.type === 'love')))) return ok(); const since = Date.now(); u.bonds.push({ with: f.username, type: q.type, since }); f.bonds.push({ with: u.username, type: q.type, since }); }
+      return ok(); }
+    if (op === 'remove') { u.bonds = u.bonds.filter(x => x.with !== b.username); if (t) { E.ensure(t); t.bonds = t.bonds.filter(x => x.with !== u.username); } return ok(); }
+    return bad('bad_op');
+  }
+  if (A === 'cp') {
+    const t = dbUser(b.username);
+    if (b.op === 'propose') { if (!t || t === u) return bad('user_not_found'); if (u.cp || t.cp) return bad('already_paired'); if (u.coins < 520) return bad('not_enough_coins');
+      E.ensure(t); if (t.cpReq.includes(u.username)) return bad('already_sent'); u.coins -= 520; t.cpReq.push(u.username); return ok(); }
+    if (b.op === 'accept' || b.op === 'decline') { const f = dbUser(b.username); if (!f || !u.cpReq.includes(f.username)) return bad('no_request'); u.cpReq = u.cpReq.filter(x => x !== f.username);
+      if (b.op === 'decline' || u.cp || f.cp) { f.coins += 520; return ok(); } u.cp = f.username; f.cp = u.username; return ok(); }
+    if (b.op === 'break') { if (!u.cp) return bad('no_partner'); const f = dbUser(u.cp); if (f) f.cp = null; u.cp = null; return ok(); }
+    return bad('bad_op');
+  }
+  if (A === 'agents') return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent || null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1' });
+  if (A === 'exchange') { // OFF by default. Gift earnings (diamonds) only, never coins or stake winnings. Cash is settled outside the app.
+    if (process.env.ALLOW_DIAMOND_EXCHANGE !== '1') return bad('exchange_disabled');
+    const t = dbUser(b.agent), n = Math.floor(+b.diamonds); if (!t || !t.agent || t.agent.status !== 'approved' || t === u) return bad('bad_target'); if (!(n >= 1) || u.diamonds < n) return bad('not_enough_diamonds');
+    u.diamonds -= n; E.ensure(t).diamonds += n; (db.exchanges = db.exchanges || []).push({ at: Date.now(), from: u.username, agent: t.username, diamonds: n }); return ok();
+  }
+  if (A === 'agentapply') { if (u.agent && u.agent.status !== 'rejected') return bad('already_applied'); const ct = String(b.contact || '').trim().slice(0, 100); if (ct.length < 3) return bad('contact_required'); u.agent = { status: 'pending', contact: ct, at: Date.now() }; return ok(); }
+  if (A === 'transfer') { // agents sell coins to users; money changes hands outside the app. The app never moves or pays real money.
+    const t = dbUser(b.to), n = Math.floor(+b.coins); const isAgent = x => x.agent && x.agent.status === 'approved';
+    if (!t || t === u) return bad('bad_target'); if (!(n >= 1)) return bad('bad_amount');
+    if (!isAgent(u)) return bad('agents_only');
+    if (u.coins - (u.locked || 0) < n) return bad('not_enough_coins'); E.ensure(t); u.coins -= n; t.coins += n; E.fix(u); (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n }); return ok();
+  }
+  if (A === 'checkout') { // creates a pending order; a payment provider must confirm it. Nothing is charged here.
+    const pk = E.PACKS.find(x => x.id === b.pack); if (!pk) return bad('no_pack');
+    const provider = process.env.PAYMENT_PROVIDER || (process.env.PAYMENTS_TEST === '1' ? 'test' : 'none');
+    if (provider === 'none') return bad('payments_not_connected');
+    const o = { id: rid(8), user: u.username, pack: pk.id, coins: pk.coins, usd: pk.usd, provider, status: 'pending', at: Date.now() }; (db.orders = db.orders || []).push(o); save();
+    if (provider === 'test') return ok({ order: o.id, provider: 'test' });
+    return bad('provider_not_implemented'); // wire createCheckout(o) for paypal/stripe/cmi here and return {checkoutUrl}
+  }
+  if (A === 'testpay') { if (process.env.PAYMENTS_TEST !== '1') return bad('disabled'); const o = (db.orders || []).find(x => x.id === b.order && x.user === u.username); if (!o) return bad('no_order'); return ok({ credited: creditOrder(o) }); }
+  if (A === 'orders') return send(res, 200, { orders: (db.orders || []).filter(o => o.user === u.username).slice(-20) });
+  return bad('unknown');
+}
+
+// ---- Sign-in by email code, phone code (SMS) and Facebook ----
+const codes = new Map(); // key -> {hash, exp, tries, last}
+const sha = x => crypto.createHash('sha256').update(String(x)).digest('hex');
+const DEV = process.env.DEV_CODES === '1';
+async function sendMail(to, code) {
+  const k = process.env.BREVO_KEY; if (process.env.MAIL_PROVIDER === 'brevo' && k) {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': k, 'content-type': 'application/json' }, body: JSON.stringify({ sender: { email: process.env.MAIL_FROM, name: 'Ludo' }, to: [{ email: to }], subject: 'Your Ludo code: ' + code, textContent: 'Your code is ' + code + ' (valid 10 minutes).' }) });
+    return r.ok; }
+  return false;
+}
+async function sendSms(to, code) {
+  if (process.env.SMS_PROVIDER === 'twilio' && process.env.TWILIO_SID) {
+    const r = await fetch('https://api.twilio.com/2010-04-01/Accounts/' + process.env.TWILIO_SID + '/Messages.json', { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(process.env.TWILIO_SID + ':' + process.env.TWILIO_TOKEN).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ To: to, From: process.env.TWILIO_FROM, Body: 'Your Ludo code: ' + code }) });
+    return r.ok; }
+  return false;
+}
+const normEmail = e => String(e || '').trim().toLowerCase();
+const okEmail = e => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(e);
+const normPhone = p => { p = String(p || '').replace(/[\s\-().]/g, ''); if (p.startsWith('00')) p = '+' + p.slice(2); return p; };
+const okPhone = p => /^\+[1-9]\d{6,14}$/.test(p); // E.164: every country code worldwide
+function findBy(field, v) { return Object.values(db.users).find(u => u[field] === v); }
+function newSession(u) { const tok = rid(16); db.sessions[tok] = u.username.toLowerCase(); save(); return { auth: tok, username: u.username, avatar: u.avatar }; }
+function createAcct(username, avatar, extra) {
+  const un = String(username || '').trim().slice(0, 16);
+  if (!/^[\w\u0600-\u06FF]{3,16}$/.test(un)) return { error: 'bad_username' }; if (db.users[un.toLowerCase()]) return { error: 'username_taken' };
+  const u = db.users[un.toLowerCase()] = Object.assign({ username: un, salt: rid(8), pw: null, avatar: String(avatar || '🙂').slice(0, 4), friends: [], created: Date.now() }, extra); E.ensure(u); return { u };
+}
+async function authApi(url, b, res) {
+  const A = url.split('/')[3], kind = url.split('/')[4];
+  if (A === 'config') return send(res, 200, { facebook: process.env.FB_APP_ID || null, email: !!(process.env.BREVO_KEY || DEV), phone: !!(process.env.TWILIO_SID || DEV), test: DEV });
+  if (A === 'test') { // TEST COPIES ONLY (DEV_CODES=1): one-tap account, no code
+    if (!DEV) return send(res, 501, { error: 'test_mode_off' });
+    const name = b.admin ? 'ayoub' : 'tester' + crypto.randomInt(1000, 10000); let u = db.users[name];
+    if (!u) { const c = createAcct(name, b.admin ? '👑' : '🙂', { testAccount: true }); u = c.u; u.coins = 3000; }
+    return send(res, 200, newSession(u));
+  }
+  if (A === 'facebook') {
+    if (!process.env.FB_APP_ID || !process.env.FB_APP_SECRET) return send(res, 501, { error: 'facebook_not_configured' });
+    try {
+      const tk = encodeURIComponent(String(b.accessToken || ''));
+      const dbg = await (await fetch('https://graph.facebook.com/debug_token?input_token=' + tk + '&access_token=' + process.env.FB_APP_ID + '|' + process.env.FB_APP_SECRET)).json();
+      if (!dbg.data || !dbg.data.is_valid || dbg.data.app_id !== process.env.FB_APP_ID) return send(res, 403, { error: 'facebook_token_invalid' });
+      const fb = dbg.data.user_id; let u = findBy('fb', fb);
+      if (!u) { const c = createAcct(b.username, b.avatar, { fb }); if (c.error) return send(res, 400, { error: c.error, needUsername: true }); u = c.u; }
+      if (u.banned) return send(res, 403, { error: 'banned' });
+      return send(res, 200, newSession(u));
+    } catch { return send(res, 502, { error: 'facebook_unreachable' }); }
+  }
+  if (kind !== 'email' && kind !== 'phone') return send(res, 404, { error: 'unknown' });
+  const target = kind === 'email' ? normEmail(b.target) : normPhone(b.target);
+  if (kind === 'email' ? !okEmail(target) : !okPhone(target)) return send(res, 400, { error: kind === 'email' ? 'bad_email' : 'bad_phone' });
+  const key = kind + ':' + target;
+  if (A === 'start') {
+    const old = codes.get(key); if (old && Date.now() - old.last < 30000) return send(res, 429, { error: 'wait_30s' });
+    const code = String(crypto.randomInt(100000, 1000000));
+    const sent = kind === 'email' ? await sendMail(target, code) : await sendSms(target, code);
+    if (!sent && !DEV) return send(res, 501, { error: kind + '_provider_not_configured' });
+    codes.set(key, { hash: sha(code), exp: Date.now() + 600000, tries: 0, last: Date.now() });
+    return send(res, 200, { ok: true, devCode: DEV ? code : undefined, exists: !!findBy(kind, target) });
+  }
+  if (A === 'verify') {
+    const c = codes.get(key); if (!c || c.exp < Date.now() || c.tries >= 5) return send(res, 400, { error: 'code_expired' });
+    c.tries++; if (sha(String(b.code || '').trim()) !== c.hash) return send(res, 400, { error: 'wrong_code' });
+    let u = findBy(kind, target);
+    if (!u) { const cr = createAcct(b.username, b.avatar, { [kind]: target }); if (cr.error) return send(res, 400, { error: cr.error, needUsername: true }); u = cr.u; }
+    if (u.banned) return send(res, 403, { error: 'banned' });
+    codes.delete(key); return send(res, 200, newSession(u));
+  }
+  return send(res, 404, { error: 'unknown' });
+}
+
+async function api(req, res, url) {
+  const b = await body(req);
+  if (url === '/api/register' || url === '/api/login') {
+    const un = String(b.username || '').trim().slice(0, 16), pw = String(b.password || '');
+    if (!/^[\w\u0600-\u06FF]{3,16}$/.test(un) || pw.length < 4) return send(res, 400, { error: 'bad_username_or_password' });
+    const key = un.toLowerCase(); let u = db.users[key];
+    if (url === '/api/register') {
+      if (u) return send(res, 400, { error: 'username_taken' });
+      const salt = rid(8); u = db.users[key] = { username: un, salt, pw: hash(pw, salt), avatar: String(b.avatar || '🙂').slice(0, 4), friends: [], created: Date.now() }; E.ensure(u);
+    } else if (!u || !u.pw || hash(pw, u.salt) !== u.pw) return send(res, 403, { error: 'wrong_login' });
+    else if (u.banned) return send(res, 403, { error: 'banned' });
+    const tok = rid(16); db.sessions[tok] = key; save();
+    return send(res, 200, { auth: tok, username: u.username, avatar: u.avatar });
+  }
+  if (url.startsWith('/api/auth/')) return authApi(url, b, res);
+  if (url.startsWith('/api/webhook/')) return send(res, 501, { error: 'webhook_not_implemented' }); // verify provider signature, then creditOrder(order)
+  if (url.startsWith('/api/eco/') || url.startsWith('/api/admin/')) return ecoApi(url, b, res);
+  if (url === '/api/rooms') return send(res, 200, { rooms: [...rooms.values()].filter(r => r.public && r.players.length < (r.chairs || 8)).map(r => ({ code: r.code, host: r.players[0] && r.players[0].name, players: r.players.length, playing: r.status !== 'lobby', stake: r.stake })) });
+  if (url === '/api/me') { const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
+    const online = new Set(); for (const r of rooms.values()) r.players.forEach(p => { if (p.user && p.connected) online.add(p.user.toLowerCase()); });
+    const inRoom = {}; for (const r of rooms.values()) r.players.forEach(p => { if (p.user && p.connected && r.status === 'lobby') inRoom[p.user.toLowerCase()] = r.code; });
+    return send(res, 200, { username: u.username, avatar: u.avatar, friends: u.friends.map(f => { const fu = db.users[f.toLowerCase()]; return { username: f, avatar: fu ? fu.avatar : '🙂', online: online.has(f.toLowerCase()), room: inRoom[f.toLowerCase()] || null }; }) }); }
+  if (url === '/api/friend') { const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
+    const f = db.users[String(b.username || '').toLowerCase()]; if (!f || f === u) return send(res, 404, { error: 'user_not_found' });
+    if (b.remove) u.friends = u.friends.filter(x => x !== f.username); else if (!u.friends.includes(f.username)) u.friends.push(f.username);
+    if (!b.remove && !f.friends.includes(u.username)) f.friends.push(u.username); save(); return send(res, 200, { ok: true }); }
+  if (url === '/api/create') { const acct = userOf(b.auth); const stake = STAKES.includes(+b.stake) ? +b.stake : 0; const r = createRoom(); r.stake = stake; r.chairs = [8, 12, 16, 20].includes(+b.chairs) ? +b.chairs : 8; r.public = !!b.public;
+    const er = escrow(r, acct); if (er) { rooms.delete(r.code); return send(res, 400, { error: er }); } const p = addPlayer(r, b.name, false, acct); save(); return send(res, 200, { code: r.code, token: p.token }); }
+  const r = rooms.get(String(b.code || url.split('/')[3] || '').toUpperCase());
+  if (url === '/api/join') {
+    if (!r) return send(res, 404, { error: 'room_not_found' });
+    const back = b.token && r.players.find(p => p.token === b.token);
+    if (back) return send(res, 200, { code: r.code, token: back.token });
+    const acct = userOf(b.auth); let p;
+    if (r.status === 'lobby' && gp(r).length < 4 && !(r.stake && gp(r).length >= 1 && false)) { const er = escrow(r, acct); if (er) { if (r.players.length >= 16) return send(res, 400, { error: er }); p = addPlayer(r, b.name, false, acct, true); } else p = addPlayer(r, b.name, false, acct); }
+    else p = addPlayer(r, b.name, false, acct, true);
+    if (!p) return send(res, 400, { error: 'room_full' }); save();
+    broadcast(r); return send(res, 200, { code: r.code, token: p.token });
+  }
+  if (!r) return send(res, 404, { error: 'room_not_found' });
+  const me = r.players.find(p => p.token === b.token);
+  if (!me) return send(res, 403, { error: 'not_in_room' });
+  if (url === '/api/poll') { me.pollAt = Date.now(); me.connected = true; const q = me.queue || []; me.queue = []; return send(res, 200, { state: publicState(r, me), events: q }); }
+  if (url === '/api/addbot') { if (!me.host || r.status !== 'lobby' || r.stake) return send(res, 400, { error: r.stake ? 'no_bots_in_stake_rooms' : 'not_allowed' }); addPlayer(r, 'Bot ' + gp(r).length, true); }
+  else if (url === '/api/leave') {
+    if (r.status !== 'lobby' && !me.spec) return send(res, 400, { error: 'game_started' });
+    if (!me.spec) refund(r, me); r.players = r.players.filter(p => p !== me); save();
+    if (!r.players.some(p => !p.bot)) { rooms.delete(r.code); return send(res, 200, { ok: true }); }
+    if (!r.players.some(p => p.host)) r.players.filter(p => !p.bot).sort((a, b) => (a.spec ? 1 : 0) - (b.spec ? 1 : 0))[0].host = true;
+  }
+  else if (url === '/api/start') {
+    if (!me.host || r.status !== 'lobby' || gp(r).length < 2) return send(res, 400, { error: 'need_2_players' });
+    r.status = 'playing'; r.turn = gp(r).map(p => p.seat).sort()[0]; r.log = 'Game started'; schedule(r);
+  }
+  else if (url === '/api/roll') { if (r.status !== 'playing' || r.turn !== me.seat || r.dice !== null) return send(res, 400, { error: 'not_allowed' }); doRoll(r, me); }
+  else if (url === '/api/move') {
+    if (r.status !== 'playing' || r.turn !== me.seat || r.dice === null || !r.movable.includes(b.piece)) return send(res, 400, { error: 'illegal' });
+    doMove(r, me, b.piece);
+  }
+  else if (url === '/api/gift') {
+    const u = userOf(b.auth); const sh = E.SHOP.find(x => x.id === b.gift && x.cost > 0);
+    const g = sh ? { id: sh.id, cost: sh.cost, emoji: { theme: '🎨', frame: '🖼️', bubble: '💬' }[sh.type], item: sh } : E.GIFTS.find(x => x.id === b.gift); const to = r.players.find(p => p.seat === b.to);
+    const qty = sh ? 1 : Math.max(1, Math.min(99, parseInt(b.qty) || 1));
+    if (!u || !me.user || me.user.toLowerCase() !== u.username.toLowerCase()) return send(res, 403, { error: 'login_required' });
+    if (!g || !to || to.seat === me.seat || to.bot) return send(res, 400, { error: 'bad_target' });
+    const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
+    const cost = g.cost * qty; if (u.coins < cost) return send(res, 400, { error: 'not_enough_coins' }); if (u.coins - (u.locked || 0) < cost) return send(res, 400, { error: 'stake_winnings_cannot_be_gifted' });
+    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20));
+    E.fix(u); if (ru) { E.ensure(ru); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u); save();
+    const ev = { from: me.seat, to: to.seat, gift: g.id, emoji: g.emoji, qty, big: cost >= 1000 };
+    emit(r, 'gift', ev);
+    r.chat.push({ name: '🎁', seat: me.seat, text: me.name + ' → ' + to.name + ': ' + g.emoji + (sh ? ' ' + sh.name : ' x' + qty), at: Date.now(), sys: true });
+    emit(r, 'coins', String(u.coins), me.token);
+  }
+  else if (url === '/api/report') { db.reports.push({ at: Date.now(), room: r.code, by: me.name, target: (r.players.find(p => p.seat === b.seat) || {}).name, reason: String(b.reason || '').slice(0, 200), chat: r.chat.slice(-10) }); save(); }
+  else if (url === '/api/voice') { if (b.on && me.chair == null) return send(res, 400, { error: 'sit_first' }); me.voice = !!b.on; if (!me.voice) me.muted = false; }
+  else if (url === '/api/mute') { if (me.hostMuted && !b.on) return send(res, 400, { error: 'muted_by_host' }); me.muted = !!b.on; }
+  else if (url === '/api/signal') {
+    const to = r.players.find(p => p.seat === b.to && p.voice); if (!to || !me.voice) return send(res, 400, { error: 'no_peer' });
+    emit(r, 'signal', { from: me.seat, data: b.data }, to.token);
+    return send(res, 200, { ok: true });
+  }
+  else if (url === '/api/kickvoice') { if (!me.host) return send(res, 403, {}); const t = r.players.find(p => p.seat === b.seat); if (t) { t.voice = false; t.chair = null; t.muted = false; } }
+  else if (url === '/api/sit') { const i = +b.i; if (!(i >= 0 && i < (r.chairs || 8)) || (r.locked || []).includes(i) && !me.host) return send(res, 400, { error: 'chair_locked' }); if (r.players.some(p => p.chair === i && p !== me)) return send(res, 400, { error: 'chair_taken' }); me.chair = i; }
+  else if (url === '/api/setchairs') { if (!me.host) return send(res, 403, { error: 'host_only' }); const n = +b.n; if (![8, 12, 16, 20].includes(n)) return send(res, 400, { error: 'bad_count' }); r.chairs = n; r.locked = (r.locked || []).filter(x => x < n); r.players.forEach(p => { if (p.chair != null && p.chair >= n) { p.chair = null; p.voice = false; p.muted = false; } }); }
+  else if (url === '/api/stand') { me.chair = null; me.voice = false; me.muted = false; }
+  else if (url === '/api/lockchair') { if (!me.host) return send(res, 403, { error: 'host_only' }); const i = +b.i; r.locked = (r.locked || []).filter(x => x !== i); if (b.on) { r.locked.push(i); r.players.forEach(p => { if (p.chair === i && !p.host) { p.chair = null; p.voice = false; p.muted = false; } }); } }
+  else if (url === '/api/hostmute') { if (!me.host) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (t) { t.hostMuted = !!b.on; t.muted = !!b.on; } }
+  else if (url === '/api/kick') { if (!me.host) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (!t || t === me || (!t.spec && r.status !== 'lobby')) return send(res, 400, { error: 'not_allowed' }); if (!t.spec) refund(r, t); r.players = r.players.filter(p => p !== t); r.kicked = (r.kicked || []).concat(t.token); }
+  else if (url === '/api/takeseat') { if (!me.spec || r.status !== 'lobby' || gp(r).length >= 4 || r.stake) return send(res, 400, { error: 'not_allowed' }); me.spec = false; me.seat = SEAT_ORDER.find(s => !r.players.some(p => p.seat === s && p !== me)); }
+  else if (url === '/api/chat') { const t = String(b.text || '').trim().slice(0, 200); if (t && Date.now() - (me.lastChat || 0) > 800) { me.lastChat = Date.now(); r.chat.push({ name: me.name, seat: me.seat, text: t.replace(E.FILTER, '***'), at: Date.now() }); } }
+  else if (url === '/api/rematch') { if (!me.host || r.status !== 'finished') return send(res, 400, {});
+    if (r.stake) { const ps = gp(r).map(p => dbUser(p.user)); if (ps.some(u => !u || u.coins < r.stake)) return send(res, 400, { error: 'not_enough_coins' }); ps.forEach(u => u.coins -= r.stake); } r.awarded = false; r.pieces = G.newPieces(); r.players.forEach(p => p.finished = false); r.winners = []; r.dice = null; r.movable = []; r.sixes = 0; r.status = 'playing'; r.turn = gp(r).map(p => p.seat).sort()[0]; schedule(r); }
+  broadcast(r); send(res, 200, { ok: true });
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const server = http.createServer(async (req, res) => {
+  const url = req.url.split('?')[0];
+  if (url.startsWith('/api/events/')) {
+    const r = rooms.get(url.split('/')[3]); const token = new URL(req.url, 'http://x').searchParams.get('token');
+    if (!r) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write(': ' + ' '.repeat(2048) + '\n\n');
+    const c = { res, token }; r.clients.add(c);
+    const me = r.players.find(p => p.token === token); if (me) me.connected = true;
+    broadcast(r);
+    const ka = setInterval(() => res.write(': ka\n\n'), 20000);
+    req.on('close', () => { clearInterval(ka); r.clients.delete(c); const m = r.players.find(p => p.token === token); if (m && ![...r.clients].some(x => x.token === token)) { m.connected = false; broadcast(r); } });
+    return;
+  }
+  if (req.method === 'POST' && url.startsWith('/api/')) return api(req, res, url);
+  const PUBDIR = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname; const rel = url === '/' ? 'index.html' : url.replace(/\.\./g, ''); if (PUBDIR === __dirname && !['index.html', '/manifest.webmanifest', '/icon.svg', '/sw.js'].includes(rel)) { res.writeHead(404); return res.end('not found'); } const f = path.join(PUBDIR, rel);
+  fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); res.end(d); });
+});
+setInterval(() => { for (const [k, r] of rooms) if (Date.now() - r.last > 6 * 3600e3 && r.clients.size === 0) { if (r.status === 'lobby') r.players.forEach(p => refund(r, p)); rooms.delete(k); save(); } }, 600e3);
+if (require.main === module) server.listen(PORT, () => console.log('Ludo Rooms on http://localhost:' + PORT));
+module.exports = server;
