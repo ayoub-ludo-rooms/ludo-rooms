@@ -232,6 +232,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const grant = await post('/api/admin/grant', { auth: adminLogin.auth, username: uname, coins: 25 });
   ok('admin can grant coins', grant.ok === true && typeof grant.coins === 'number', JSON.stringify(grant));
 
+  // ---- deleting an account clears its name everywhere ----
+  const adminB = (await post('/api/auth/test', { admin: true })).auth;
+  await post('/api/friend', { auth, username: uname2 });
+  await post('/api/friend', { auth: auth2, username: uname });
+  await post('/api/eco/giftuser', { auth: auth2, username: uname, gift: 'rose' });
+  const delRes = await post('/api/admin/deluser', { auth: adminB, username: uname2 });
+  ok('admin can delete an account', delRes.ok === true, JSON.stringify(delRes));
+  const meAfterDel = await post('/api/me', { auth });
+  ok('the deleted account disappears from friends', !(meAfterDel.friends || []).some(f => f.username === uname2), JSON.stringify(meAfterDel.friends));
+  const topAfterDel = await post('/api/eco/top', { auth });
+  const names = [].concat(topAfterDel.charm, topAfterDel.wealth, topAfterDel.coins).map(x => x.username);
+  ok('the deleted account disappears from the leaderboards', !names.includes(uname2), JSON.stringify(names));
+
   await stopServer(srv);
   console.log((fails ? 'FAILED ' + fails : 'ALL PASS') + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's | storage: ' + (process.env.DATABASE_URL ? 'postgres' : 'file'));
   process.exit(fails ? 1 : 0);

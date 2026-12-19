@@ -176,10 +176,18 @@ function ecoApi(url, b, res) {
     if (A === 'grant') { E.ensure(t); t.coins += Math.max(-1e6, Math.min(1e6, parseInt(b.coins) || 0)); save(); return send(res, 200, { ok: true, coins: t.coins }); }
     if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; save(); return send(res, 200, { ok: true }); }
     if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
-    if (A === 'deluser') { // removes the account, its sessions, and any room it was the only human in
+    if (A === 'deluser') { // removes the account, its sessions, its room seats, and every reference to it
       const key = t.username.toLowerCase();
       for (const k of Object.keys(db.sessions)) if (db.sessions[k] === key) delete db.sessions[k];
       for (const [c, r] of rooms) { r.players = r.players.filter(p => String(p.user || '').toLowerCase() !== key); if (!r.players.some(p => !p.bot)) rooms.delete(c); }
+      for (const other of Object.values(db.users)) { // no dangling names in friends, bonds or CP
+        if (other === t) continue;
+        other.friends = (other.friends || []).filter(f => String(f).toLowerCase() !== key);
+        other.bonds = (other.bonds || []).filter(b => String(b.with).toLowerCase() !== key);
+        other.bondReq = (other.bondReq || []).filter(q => String(q.from).toLowerCase() !== key);
+        other.cpReq = (other.cpReq || []).filter(n => String(n).toLowerCase() !== key);
+        if (String(other.cp || '').toLowerCase() === key) other.cp = null;
+      }
       delete db.users[key]; save(); return send(res, 200, { ok: true, users: Object.keys(db.users).length });
     }
     return bad('unknown');
@@ -357,7 +365,23 @@ async function api(req, res, url) {
   if (url === '/api/me') { const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
     const online = new Set(); for (const r of rooms.values()) r.players.forEach(p => { if (p.user && p.connected) online.add(p.user.toLowerCase()); });
     const inRoom = {}; for (const r of rooms.values()) r.players.forEach(p => { if (p.user && p.connected && r.status === 'lobby') inRoom[p.user.toLowerCase()] = r.code; });
+    u.friends = u.friends.filter(f => !!db.users[String(f).toLowerCase()]); // never show a deleted account
     return send(res, 200, { username: u.username, avatar: u.avatar, friends: u.friends.map(f => { const fu = db.users[f.toLowerCase()]; return { username: f, avatar: fu ? fu.avatar : '🙂', online: online.has(f.toLowerCase()), room: inRoom[f.toLowerCase()] || null }; }) }); }
+  if (url === '/api/profile') {
+    const t = dbUser(b.username);
+    if (!t) return send(res, 404, { error: 'user_not_found' });
+    E.ensure(t);
+    const meU = userOf(b.auth);
+    const medals = (t.medals || []).map(id => { const m = E.MEDALS.find(x => x.id === id); return m ? { id, name: m.name, emoji: m.emoji } : null; }).filter(Boolean);
+    return send(res, 200, {
+      username: t.username, avatar: t.avatar, level: E.lvlOf(t.xp || 0, 50), vip: E.vipLvl(t),
+      charm: t.charm || 0, charmLvl: E.lvlOf(t.charm || 0, 500), wealth: t.wealth || 0, wealthLvl: E.lvlOf(t.wealth || 0, 500),
+      medals, bonds: (t.bonds || []).map(x => ({ with: x.with, type: x.type })), cp: t.cp || null,
+      agent: !!(t.agent && t.agent.status === 'approved'),
+      isFriend: !!(meU && (meU.friends || []).some(f => f.toLowerCase() === t.username.toLowerCase())),
+      me: !!(meU && meU.username.toLowerCase() === t.username.toLowerCase())
+    });
+  }
   if (url === '/api/friend') { const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
     const f = db.users[String(b.username || '').toLowerCase()]; if (!f || f === u) return send(res, 404, { error: 'user_not_found' });
     if (b.remove) u.friends = u.friends.filter(x => x !== f.username); else if (!u.friends.includes(f.username)) u.friends.push(f.username);
