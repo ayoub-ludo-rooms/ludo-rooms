@@ -203,7 +203,7 @@ function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.se
  $('win').textContent=S.status==='finished'?'🏆 '+S.winners.map(s=>(S.players.find(p=>p.seat===s)||{name:'?'}).name).join(' > '):'';$('rematch').style.display=S.status==='finished'&&host?'block':'none';
  const ch=$('chat'),atEnd=ch.scrollTop+ch.clientHeight>=ch.scrollHeight-20;ch.innerHTML=S.chat.map(m=>{const pl=S.players.find(p=>p.seat===m.seat);const bc=!m.sys&&pl&&pl.bubble;return m.sys?`<div style="color:#ffd54f">${esc(m.name)} ${esc(m.text)}</div>`:`<div><b style="color:${COL[m.seat%4]}">${esc(m.name)}</b>: <span style="${bc?'background:'+bc+';color:#000;border-radius:8px;padding:0 6px':''}">${esc(m.text)}</span></div>`}).join('');if(atEnd)ch.scrollTop=ch.scrollHeight;draw();}
 // ---- dominoes ----
-function tileHTML(t,cls,onclick){return `<div class="tile ${cls||''}" ${onclick||''} style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;background:#fdfdfd;color:#111;border-radius:7px;width:34px;height:56px;font-weight:800;font-size:17px;box-shadow:0 2px 5px #0007;border:2px solid #c9c2e6;margin:2px"><span style="line-height:1;flex:1;display:flex;align-items:center">${t[0]}</span><span style="height:2px;width:78%;background:#d9d3ee"></span><span style="line-height:1;flex:1;display:flex;align-items:center">${t[1]}</span></div>`;}
+function tileHTML(t,cls,onclick,extra){return `<div class="tile ${cls||''}" ${onclick||''} style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;background:#fdfdfd;color:#111;border-radius:7px;width:34px;height:56px;font-weight:800;font-size:17px;box-shadow:0 2px 5px #0007;border:2px solid #c9c2e6;margin:2px;${extra||''}"><span style="line-height:1;flex:1;display:flex;align-items:center">${t[0]}</span><span style="height:2px;width:78%;background:#d9d3ee"></span><span style="line-height:1;flex:1;display:flex;align-items:center">${t[1]}</span></div>`;}
 function playDom(i){if(!S||!S.dom)return;const t=S.dom.hand[i];if(!t)return;let end;const e=S.dom.ends;if(S.dom.chain.length&&e){const fitsR=(t[0]===e[1]||t[1]===e[1]);const fitsL=(t[0]===e[0]||t[1]===e[0]);if(fitsR)end='r';else if(fitsL)end='l';}api('dom/play',{tile:i,end});}
 function renderDom(){const d=S.dom;if(!d)return;
  $('domends').textContent=d.chain.length?('الأطراف / ends: '+d.ends[0]+' ⟷ '+d.ends[1]+' · boneyard '+d.boneyard):'ابدأ بأي حجرة / play any tile';
@@ -212,7 +212,7 @@ function renderDom(){const d=S.dom;if(!d)return;
  $('domcounts').innerHTML=d.seats.map(s=>`<span style="margin:0 6px;${S.turn===s?'font-weight:800;color:#ffd54f':''}">${esc(names[s]||s)}: ${d.counts[s]}</span>`).join('');
  const myTurn=S.status==='playing'&&d.turn===S.you;
  const fits=t=>{if(!d.chain.length)return true;return t[0]===d.ends[0]||t[1]===d.ends[0]||t[0]===d.ends[1]||t[1]===d.ends[1];};
- $('domhand').innerHTML=d.hand.map((t,i)=>{const can=myTurn&&fits(t);return tileHTML(t,can?'can':'dim',`onclick="playDom(${i})" style="cursor:${can?'pointer':'default'};${can?'box-shadow:0 0 0 3px #69f0ae,0 2px 5px #0007':''}`);}).join('')||'<span class="small">-</span>';
+ $('domhand').innerHTML=d.hand.map((t,i)=>{const can=myTurn&&fits(t);return tileHTML(t,can?'can':'dim',`onclick="playDom(${i})"`,`cursor:${can?'pointer':'default'};${can?'box-shadow:0 0 0 3px #69f0ae,0 2px 5px #0007':''}`);}).join('')||'<span class="small">-</span>';
  $('domdraw').disabled=!myTurn||!d.boneyard;$('dompass').disabled=!myTurn;
  $('domlog').textContent=S.log;}
 // ---- truth or dare / language cards ----
