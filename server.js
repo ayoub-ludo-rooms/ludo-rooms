@@ -131,6 +131,13 @@ function ecoApi(url, b, res) {
     if (A === 'grant') { E.ensure(t); t.coins += Math.max(-1e6, Math.min(1e6, parseInt(b.coins) || 0)); save(); return send(res, 200, { ok: true, coins: t.coins }); }
     if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; save(); return send(res, 200, { ok: true }); }
     if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
+    if (A === 'deluser') { // removes the account, its sessions, and any room it was the only human in
+      const key = t.username.toLowerCase();
+      for (const k of Object.keys(db.sessions)) if (db.sessions[k] === key) delete db.sessions[k];
+      for (const [c, r] of rooms) { r.players = r.players.filter(p => String(p.user || '').toLowerCase() !== key); if (!r.players.some(p => !p.bot)) rooms.delete(c); }
+      delete db.users[key]; save(); return send(res, 200, { ok: true, users: Object.keys(db.users).length });
+    }
+    if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     return bad('unknown');
   }
   if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()) });
