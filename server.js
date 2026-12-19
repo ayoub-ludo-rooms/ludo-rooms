@@ -124,6 +124,7 @@ function ecoApi(url, b, res) {
   if (url.startsWith('/api/admin/')) {
     if (!ADMINS.includes(u.username.toLowerCase())) return send(res, 403, { error: 'not_admin' });
     const t = dbUser(b.username);
+    if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
       house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (!t && A !== 'dismiss') return bad('user_not_found');
@@ -137,7 +138,6 @@ function ecoApi(url, b, res) {
       for (const [c, r] of rooms) { r.players = r.players.filter(p => String(p.user || '').toLowerCase() !== key); if (!r.players.some(p => !p.bot)) rooms.delete(c); }
       delete db.users[key]; save(); return send(res, 200, { ok: true, users: Object.keys(db.users).length });
     }
-    if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     return bad('unknown');
   }
   if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()) });
@@ -166,6 +166,7 @@ function ecoApi(url, b, res) {
   }
   if (A === 'cp') {
     const t = dbUser(b.username);
+    if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (b.op === 'propose') { if (!t || t === u) return bad('user_not_found'); if (u.cp || t.cp) return bad('already_paired'); if (u.coins < 520) return bad('not_enough_coins');
       E.ensure(t); if (t.cpReq.includes(u.username)) return bad('already_sent'); u.coins -= 520; t.cpReq.push(u.username); return ok(); }
     if (b.op === 'accept' || b.op === 'decline') { const f = dbUser(b.username); if (!f || !u.cpReq.includes(f.username)) return bad('no_request'); u.cpReq = u.cpReq.filter(x => x !== f.username);
