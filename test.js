@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const PORT = 3400 + Math.floor(Math.random() * 300);
+const PORT = 7000 + Math.floor(Math.random() * 800);
 const BASE = 'http://127.0.0.1:' + PORT;
 const DIR = process.env.DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'ludo-test-'));
 let fails = 0;
@@ -96,6 +96,71 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const st2 = await post('/api/create', { auth, name: uname, stake: 100, public: false, chairs: 8 });
   const coinsAfterStake = (await post('/api/eco/me', { auth })).me.coins;
   ok('stake room created with escrow', !!st2.code && coinsAfterStake === coinsBeforeStake - 100, coinsBeforeStake + ' -> ' + coinsAfterStake);
+
+  // ---- dominoes: 2 players, 4 players, and the 3-player refusal ----
+  const d2 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: true, chairs: 8 });
+  await post('/api/join', { code: d2.code, auth: auth2, name: uname2 });
+  const s2 = await post('/api/start', { code: d2.code, token: d2.token });
+  ok('dominoes game starts with two players', s2.ok === true, JSON.stringify(s2));
+  let DS = null;
+  for (let i = 0; i < 900; i++) {
+    const r = await post('/api/poll', { code: d2.code, token: d2.token });
+    DS = r.state;
+    if (DS && DS.status === 'finished') break;
+    await sleep(10);
+  }
+  ok('room reports the dominoes type', DS && DS.type === 'dominoes', DS && DS.type);
+  ok('two hands were dealt', DS && DS.dom && DS.dom.seats.length === 2, DS && JSON.stringify(DS.dom && DS.dom.seats));
+  ok('tiles were played on the board', DS && DS.dom && DS.dom.chain.length > 2, DS && DS.dom && DS.dom.chain.length);
+  ok('dominoes game reached a finish', DS && DS.status === 'finished', DS && DS.status);
+  ok('dominoes recorded a winner', DS && DS.winners && DS.winners.length === 1, DS && JSON.stringify(DS.winners));
+
+  const d4 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: false });
+  await post('/api/join', { code: d4.code, auth: auth2, name: uname2 });
+  await post('/api/addbot', { code: d4.code, token: d4.token });
+  await post('/api/addbot', { code: d4.code, token: d4.token });
+  const s4 = await post('/api/start', { code: d4.code, token: d4.token });
+  ok('dominoes starts with four players', s4.ok === true, JSON.stringify(s4));
+  let D4 = null;
+  for (let i = 0; i < 900; i++) {
+    const r = await post('/api/poll', { code: d4.code, token: d4.token });
+    D4 = r.state;
+    if (D4 && D4.status === 'finished') break;
+    await sleep(10);
+  }
+  ok('four seats took part', D4 && D4.dom && D4.dom.seats.length === 4, D4 && JSON.stringify(D4.dom && D4.dom.seats));
+  ok('four-player game finished', D4 && D4.status === 'finished', D4 && D4.status);
+
+  const d3 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: false });
+  await post('/api/join', { code: d3.code, auth: auth2, name: uname2 });
+  await post('/api/addbot', { code: d3.code, token: d3.token });
+  const s3 = await post('/api/start', { code: d3.code, token: d3.token });
+  ok('three players are refused', s3.error === 'need_2_or_4_players', JSON.stringify(s3));
+
+  // ---- truth or dare room ----
+  const tod = await post('/api/create', { auth, name: uname, type: 'tod', public: true });
+  await post('/api/sit', { code: tod.code, token: tod.token, i: 0 });
+  const card = await post('/api/card', { code: tod.code, token: tod.token });
+  ok('truth or dare card drawn', card.ok === true, JSON.stringify(card));
+  const tst = await post('/api/poll', { code: tod.code, token: tod.token });
+  ok('the card is in the room state', !!(tst.state.card && tst.state.card.ar), tst.state.card && tst.state.card.ar.slice(0, 40));
+  ok('truth or dare card is bilingual', !!(tst.state.card && tst.state.card.en));
+  const nostart = await post('/api/start', { code: tod.code, token: tod.token });
+  ok('a talk room has no game to start', nostart.error === 'no_game_in_this_room', JSON.stringify(nostart));
+
+  // ---- language exchange room ----
+  const lang = await post('/api/create', { auth, name: uname, type: 'lang', pair: 1, public: true });
+  await post('/api/sit', { code: lang.code, token: lang.token, i: 0 });
+  const lc = await post('/api/card', { code: lang.code, token: lang.token });
+  ok('language topic drawn', lc.ok === true, JSON.stringify(lc));
+  const lst = await post('/api/poll', { code: lang.code, token: lang.token });
+  ok('language room keeps its pair', !!(lst.state.langs && lst.state.langs[1] === 'Français'), JSON.stringify(lst.state.langs));
+  ok('language card is a topic', lst.state.card && lst.state.card.kind === 'topic', lst.state.card && lst.state.card.kind);
+
+  // ---- the public list carries room types ----
+  const list = await post('/api/rooms', {});
+  const types = (list.rooms || []).map(r => r.type);
+  ok('room discovery shows types', types.includes('dominoes') || types.includes('tod') || types.includes('lang'), JSON.stringify(types));
 
   // ---- leave a lobby room open, then restart the server ----
   const lobby = await post('/api/create', { auth, name: uname, stake: 0, public: true, chairs: 12 });

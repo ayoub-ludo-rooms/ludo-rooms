@@ -13,6 +13,14 @@ Live: https://ludo-rooms-grcf.onrender.com
 - **Persistent storage.** Users, sessions, coins, rooms, chairs, seats and a game in progress are
   written to Postgres (`DATABASE_URL`) in one transaction per change. Without `DATABASE_URL` the
   server falls back to a JSON file, which is what local development and `npm test` use.
+- **Room types.** Ludo, Dominoes, Truth or Dare and language exchange. The type is chosen when the
+  room is created and shown in the public room list; the host picks 8 to 20 chairs either way.
+- **Dominoes.** Double-six set, 2 or 4 players, draw from the boneyard, pass, blocked board scored by
+  pips, bot plays idle turns. Runs on the same seats, stake escrow and coin awards as Ludo.
+- **Truth or Dare.** Any seated player draws a bilingual card (truth or dare) into the room, which
+  shows on a card panel and in the chat for the voice room to act on.
+- **Language exchange.** A room is created for a language pair (Arabic with English, French, Spanish
+  or Turkish) and players draw bilingual conversation topics.
 - **Ludo.** Four players, four pieces each, dice, six grants another roll, three sixes loses the
   turn, capture on the track, safe squares, home column, win detection, rematch, and a bot that
   plays the turn for anyone who is disconnected.
@@ -48,7 +56,7 @@ Environment:
 
 `POST /api/register`, `/api/login`, `/api/me`, `/api/friend`, `/api/rooms`, `/api/create`,
 `/api/join`, `/api/start`, `/api/roll`, `/api/move`, `/api/chat`, `/api/gift`, `/api/sit`,
-`/api/stand`, `/api/invite`, `/api/invreply`, `/api/voice`, `/api/mute`, `/api/signal`,
+`/api/stand`, `/api/invite`, `/api/invreply`, `/api/dom/play`, `/api/dom/draw`, `/api/dom/pass`, `/api/card`, `/api/voice`, `/api/mute`, `/api/signal`,
 `/api/poll`, `/api/eco/*`, `/api/admin/*`, `/api/auth/*`. `GET /api/health` reports the storage
 backend and how many users, sessions and rooms are loaded.
 

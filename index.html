@@ -66,6 +66,8 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   <div class="row"><input id="fname" placeholder="username"><button id="addf" class="sec" style="flex:0 0 90px">+ Friend</button></div></div>
  <hr style="opacity:.2"><input id="name" maxlength="16" placeholder="الاسم / Name (guest)">
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪙 Stake / رهان</span><select id="stake" style="border-radius:10px;padding:8px"><option value="0">Free</option><option>100</option><option>500</option><option>1000</option><option>5000</option></select></div>
+ <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🎮 Type</span><select id="rtype" style="border-radius:10px;padding:8px"><option value="ludo">🎲 لودو / Ludo</option><option value="dominoes">🁣 دومينو / Dominoes</option><option value="tod">💬 صراحة ولا تحدي / Truth or Dare</option><option value="lang">🌍 تبادل لغات / Language exchange</option></select></div>
+ <div class="row" id="langrow" style="align-items:center;display:none"><span class="small" style="flex:0 0 auto">🌍 Languages</span><select id="langpair" style="border-radius:10px;padding:8px"><option value="0">العربية ↔ English</option><option value="1">العربية ↔ Français</option><option value="2">العربية ↔ Español</option><option value="3">العربية ↔ Türkçe</option></select></div>
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪑 Chairs / كراسي</span><select id="chairsel" style="border-radius:10px;padding:8px"><option>8</option><option>12</option><option>16</option><option>20</option></select></div>
  <label class="small"><input type="checkbox" id="pub" style="width:auto"> غرفة عامة / Public room</label>
  <button id="create" style="width:100%">إنشاء غرفة / Create room</button>
@@ -77,6 +79,19 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
  <div id="rtop"><div class="rinfo"><span id="rname"></span><span class="small">ID <b id="code"></b> · 👥 <span id="rcount"></span></span> <span id="stakeinfo" class="small"></span></div><button id="cfg" class="ib" title="Chairs" style="display:none">⚙️</button><button id="copy" class="ib" title="Copy link">🔗</button><button id="leave" class="ib" title="Leave">⏻</button></div>
  <div id="chairs"></div>
  <div id="bonds"></div>
+ <div id="cardbox" class="card" style="display:none">
+  <div class="small" id="cardby"></div>
+  <div id="cardtext" style="font-size:17px;line-height:1.5;margin:6px 0"></div>
+  <div class="row"><button id="cardbtn">🎴 اسحب كارطة / Draw a card</button><button id="truthbtn" class="sec" style="display:none">💬 Truth</button><button id="darebtn" class="sec" style="display:none">🔥 Dare</button></div>
+ </div>
+ <div id="dom" class="card" style="display:none">
+  <div id="domends" class="small" style="text-align:center"></div>
+  <div id="domchain" style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:8px 0"></div>
+  <div id="domcounts" class="small" style="text-align:center"></div>
+  <div id="domhand" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0"></div>
+  <div class="row"><button id="domdraw">🃏 اسحب / Draw</button><button id="dompass" class="sec">⏭️ Pass</button></div>
+  <div id="domlog" class="small" style="text-align:center"></div>
+ </div>
  <div class="pl" id="players"></div>
  <div class="row" id="lobbyBtns"><button id="addbot" class="sec">🤖 + Bot</button><button id="takeseat" class="sec" style="display:none">🎲 Join game / العب</button><button id="start">▶ ابدأ / Start Ludo</button></div>
  <div class="card" id="game" style="display:none">
@@ -116,7 +131,8 @@ async function acct(){if(!auth){$('guest').style.display='block';$('acct').style
  const r=await api('me');if(r.error){auth=null;localStorage.removeItem('ludoAuth');return acct();}
  $('guest').style.display='none';$('acct').style.display='block';$('me').textContent=r.avatar+' '+r.username;loadEco();
  $('friends').innerHTML=r.friends.map(f=>`<div class="row" style="align-items:center"><span>${f.avatar} ${esc(f.username)} ${f.online?'🟢':'⚪'}</span>${f.room?`<button class="sec" onclick="joinCode('${f.room}')">Join</button>`:''}</div>`).join('')||'<div class="small">-</div>';}
-async function rooms(){const r=await api('rooms');$('pubrooms').innerHTML=(r.rooms||[]).map(x=>`<div class="row" style="align-items:center"><span>${esc(x.host||'')} 👥${x.players}${x.playing?' ▶':''}${x.stake?' 🪙'+x.stake:''}</span><button class="sec" onclick="joinCode('${x.code}')">Join</button></div>`).join('')||'<div class="small">-</div>';}
+const TYPEMAP={ludo:'🎲 Ludo',dominoes:'🁣 Dominoes',tod:'💬 Truth or Dare',lang:'🌍 Language'};
+async function rooms(){const r=await api('rooms');$('pubrooms').innerHTML=(r.rooms||[]).map(x=>`<div class="row" style="align-items:center"><span>${TYPEMAP[x.type]||'🎲'} · ${esc(x.host||'')} 👥${x.players}${x.langs?' '+esc(x.langs[0])+'↔'+esc(x.langs[1]):''}${x.playing?' ▶':''}${x.stake?' 🪙'+x.stake:''}</span><button class="sec" onclick="joinCode('${x.code}')">Join</button></div>`).join('')||'<div class="small">-</div>';}
 async function authGo(kind){const r=await api(kind,{username:$('un').value,password:$('pw').value,avatar:$('av').value});if(r.error)return $('err').textContent=r.error;auth=r.auth;localStorage.setItem('ludoAuth',auth);acct();}
 $('login').onclick=()=>authGo('login');$('register').onclick=()=>authGo('register');$('logout').onclick=()=>{auth=null;localStorage.removeItem('ludoAuth');acct();};
 $('addf').onclick=async()=>{const r=await api('friend',{username:$('fname').value});$('err').textContent=r.error||'';acct();};$('refresh').onclick=e=>{e.preventDefault();rooms();};
@@ -127,10 +143,13 @@ function startPoll(){if(pollT)return;const tick=async()=>{const r=await api('pol
 function enter(c,t){code=c;token=t;localStorage.setItem('ludo',JSON.stringify({code,token,name:$('name').value}));history.replaceState(null,'','#'+c);
  $('home').style.display='none';$('room').style.display='block';$('code').textContent=c;
  if(es)es.close();stopPoll();let got=false;if(!window.EventSource){startPoll();}else{es=new EventSource('/api/events/'+c+'?token='+t);}if(es){es.onmessage=e=>{got=true;S=JSON.parse(e.data);render();voiceSync();};setTimeout(()=>{if(!got){es.close();startPoll();}},3000);es.addEventListener('signal',e=>onSignal(JSON.parse(e.data)));es.addEventListener('gift',e=>giftFx(JSON.parse(e.data)));es.addEventListener('invite',e=>inviteFx(JSON.parse(e.data)));es.addEventListener('coins',e=>{if(ECO){ECO.me.coins=+e.data;updateWallet();}});}loadEco();}
-$('create').onclick=async()=>{$('err').textContent='...';const r=await api('create',{name:$('name').value||'Player',public:$('pub').checked,chairs:+$('chairsel').value,stake:+$('stake').value});if(r.error){showErr('Create room failed: '+r.error);return $('err').textContent=r.error;}$('err').textContent='';enter(r.code,r.token)};
+$('create').onclick=async()=>{$('err').textContent='...';const r=await api('create',{name:$('name').value||'Player',public:$('pub').checked,chairs:+$('chairsel').value,stake:+$('stake').value,type:$('rtype').value,pair:+$('langpair').value});if(r.error){showErr('Create room failed: '+r.error);return $('err').textContent=r.error;}$('err').textContent='';enter(r.code,r.token)};
 $('join').onclick=()=>joinCode($('joincode').value.toUpperCase().trim());
 $('copy').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(location.origin+'/#'+code);
-$('leave').onclick=async()=>{const lr=await api('leave');if(lr.error)return toast('⚠ '+lr.error);if(es)es.close();localStorage.removeItem('ludo');location.hash='';location.reload();};$('addbot').onclick=()=>api('addbot');$('takeseat').onclick=async()=>{const r=await api('takeseat');if(r.error)toast('⚠ '+r.error);};$('start').onclick=()=>api('start');$('roll').onclick=()=>api('roll');$('rematch').onclick=()=>api('rematch');
+$('leave').onclick=async()=>{const lr=await api('leave');if(lr.error)return toast('⚠ '+lr.error);if(es)es.close();localStorage.removeItem('ludo');location.hash='';location.reload();};$('addbot').onclick=()=>api('addbot');$('takeseat').onclick=async()=>{const r=await api('takeseat');if(r.error)toast('⚠ '+r.error);};$('start').onclick=()=>api('start');$('roll').onclick=()=>api('roll');
+$('domdraw').onclick=()=>api('dom/draw');$('dompass').onclick=()=>api('dom/pass');
+$('cardbtn').onclick=()=>api('card',{});$('truthbtn').onclick=()=>api('card',{kind:'truth'});$('darebtn').onclick=()=>api('card',{kind:'dare'});
+$('rtype').onchange=()=>{$('langrow').style.display=$('rtype').value==='lang'?'flex':'none';};$('rematch').onclick=()=>api('rematch');
 $('sendmsg').onclick=()=>{const t=$('msg').value;if(t){api('chat',{text:t});$('msg').value='';}};$('msg').onkeydown=e=>{if(e.key==='Enter')$('sendmsg').click()};
 const cv=$('cv'),ctx=cv.getContext('2d');
 cv.onclick=e=>{if(!S||S.status!=='playing'||S.turn!==S.you||S.dice===null)return;const R=cv.getBoundingClientRect();
@@ -161,7 +180,8 @@ function draw(){const g=ctx,W=600;g.clearRect(0,0,W,W);
 function shade(h,a){const n=parseInt(h.slice(1),16);const f=v=>Math.max(0,Math.min(255,v+a));return '#'+((1<<24)+(f(n>>16)<<16)+(f((n>>8)&255)<<8)+f(n&255)).toString(16).slice(1);}
 const BOND={brother:{e:'🤝',ar:'إخوة',en:'Brothers'},friend:{e:'⭐',ar:'أصدقاء',en:'Friends'},love:{e:'💗',ar:'حب',en:'Love'}};
 function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.seat===S.you)||{};const host=!!me.host;const hp=S.players.find(p=>p.host)||{};
- $('rname').textContent='🎙️ '+(hp.name||'')+' · غرفة';$('rcount').textContent=S.players.length+'/'+(S.chairs||8);$('cfg').style.display=host?'block':'none';
+ const TNAME={ludo:'🎲 لودو',dominoes:'🁣 دومينو',tod:'💬 صراحة ولا تحدي',lang:'🌍 '+(S.langs?S.langs[0]+'↔'+S.langs[1]:'تبادل لغات')};
+ $('rname').textContent=(TNAME[S.type]||'🎙️')+' · '+(hp.name||'');$('rcount').textContent=S.players.length+'/'+(S.chairs||8);$('cfg').style.display=host?'block':'none';
  const locked=S.locked||[];
  $('chairs').innerHTML=Array.from({length:S.chairs||8},(_,i)=>{const p=S.players.find(x=>x.chair===i);
   if(!p)return `<div class="chair empty ${locked.includes(i)?'lock':''}" id="ch${i}" onclick="chairTap(${i})"><div class="av">${locked.includes(i)?'🔒':'🪑'}</div><div class="cn small">${i+1}</div></div>`;
@@ -175,10 +195,30 @@ function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.se
  $('lobbyBtns').style.display=lobby?'flex':'none';$('addbot').style.display=host?'block':'none';$('start').style.display=host?'block':'none';$('addbot').disabled=np>=4||S.stake>0;$('start').disabled=np<2;
  $('takeseat').style.display=(lobby&&me.spec&&np<4&&!S.stake)?'block':'none';
  $('stakeinfo').textContent=S.stake?'🪙 Stake '+S.stake+' · Pot '+S.pot:'';
- $('game').style.display=lobby?'none':'block';$('dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'-';
+ $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('cardbox').style.display=(!lobby&&(S.type==='tod'||S.type==='lang'))?'block':'none';
+ $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':'▶ ابدأ / Start Ludo';$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
+ if(S.type==='dominoes')renderDom();if(S.type==='tod'||S.type==='lang')renderCard();
+ $('dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'-';
  $('roll').disabled=!(S.status==='playing'&&S.turn===S.you&&S.dice===null);$('log').textContent=S.log;
  $('win').textContent=S.status==='finished'?'🏆 '+S.winners.map(s=>(S.players.find(p=>p.seat===s)||{name:'?'}).name).join(' > '):'';$('rematch').style.display=S.status==='finished'&&host?'block':'none';
  const ch=$('chat'),atEnd=ch.scrollTop+ch.clientHeight>=ch.scrollHeight-20;ch.innerHTML=S.chat.map(m=>{const pl=S.players.find(p=>p.seat===m.seat);const bc=!m.sys&&pl&&pl.bubble;return m.sys?`<div style="color:#ffd54f">${esc(m.name)} ${esc(m.text)}</div>`:`<div><b style="color:${COL[m.seat%4]}">${esc(m.name)}</b>: <span style="${bc?'background:'+bc+';color:#000;border-radius:8px;padding:0 6px':''}">${esc(m.text)}</span></div>`}).join('');if(atEnd)ch.scrollTop=ch.scrollHeight;draw();}
+// ---- dominoes ----
+function tileHTML(t,cls,onclick){return `<div class="tile ${cls||''}" ${onclick||''} style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;background:#fff;color:#111;border-radius:6px;width:44px;height:26px;font-weight:700;font-size:13px;box-shadow:0 1px 3px #0006;border:2px solid #0002"><span style="line-height:1">${t[0]}</span><span style="line-height:1;border-top:1px solid #bbb;width:100%;text-align:center">${t[1]}</span></div>`;}
+function playDom(i){if(!S||!S.dom)return;const t=S.dom.hand[i];if(!t)return;let end;const e=S.dom.ends;if(S.dom.chain.length&&e){const fitsR=(t[0]===e[1]||t[1]===e[1]);const fitsL=(t[0]===e[0]||t[1]===e[0]);if(fitsR)end='r';else if(fitsL)end='l';}api('dom/play',{tile:i,end});}
+function renderDom(){const d=S.dom;if(!d)return;
+ $('domends').textContent=d.chain.length?('الأطراف / ends: '+d.ends[0]+' ⟷ '+d.ends[1]+' · boneyard '+d.boneyard):'ابدأ بأي حجرة / play any tile';
+ $('domchain').innerHTML=d.chain.slice(-24).map(t=>tileHTML(t)).join('');
+ const names={};S.players.forEach(p=>names[p.seat]=p.name);
+ $('domcounts').innerHTML=d.seats.map(s=>`<span style="margin:0 6px;${S.turn===s?'font-weight:800;color:#ffd54f':''}">${esc(names[s]||s)}: ${d.counts[s]}</span>`).join('');
+ const myTurn=S.status==='playing'&&d.turn===S.you;
+ $('domhand').innerHTML=d.hand.map((t,i)=>tileHTML(t,myTurn?'mine':'',`onclick="playDom(${i})" style="cursor:${myTurn?'pointer':'default'}"`)).join('')||'<span class="small">-</span>';
+ $('domdraw').disabled=!myTurn||!d.boneyard;$('dompass').disabled=!myTurn;
+ $('domlog').textContent=S.log;}
+// ---- truth or dare / language cards ----
+function renderCard(){const c=S.card;
+ $('cardtext').textContent=c?(c.ar+'  ·  '+c.en):'اسحب كارطة باش تبدا / draw a card to start';
+ $('cardby').textContent=c?('🎴 '+(c.by||'')+' · '+(c.kind==='truth'?'Truth':c.kind==='dare'?'Dare':'Topic')):'';
+ const tod=S.type==='tod';$('truthbtn').style.display=tod?'block':'none';$('darebtn').style.display=tod?'block':'none';}
 // ---- chairs, profile, host controls ----
 function chairTap(i){if(!S)return;const p=S.players.find(x=>x.chair===i);const me=S.players.find(x=>x.seat===S.you)||{};const locked=(S.locked||[]).includes(i);
  if(p)return profile(p.seat);
