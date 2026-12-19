@@ -111,7 +111,7 @@ function cellOf(seat,i,p){if(p===-1){const b=BASEC[seat],o=OFF[i];return[b[0]+o[
  if(p<=50)return TRACK[(START[seat]+p)%52];return HOME[seat][p-51];}
 let S=null,code=null,token=null,es=null;
 let auth=localStorage.getItem('ludoAuth')||null;
-const api=(u,b)=>fetch('/api/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({code,token,auth},b||{}))}).then(r=>r.json()).catch(e=>{showErr('Network/server error ('+u+'): '+e);return {error:'network_error'};});
+const api=(u,b)=>fetch('/api/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({code,token,auth},b||{}))}).then(r=>{if(r.status===401){location.reload();return {error:'gate_required'};}return r.json();}).catch(e=>{showErr('Network/server error ('+u+'): '+e);return {error:'network_error'};});
 async function acct(){if(!auth){$('guest').style.display='block';$('acct').style.display='none';return;}
  const r=await api('me');if(r.error){auth=null;localStorage.removeItem('ludoAuth');return acct();}
  $('guest').style.display='none';$('acct').style.display='block';$('me').textContent=r.avatar+' '+r.username;loadEco();

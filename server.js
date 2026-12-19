@@ -5,6 +5,15 @@ const E = require('./economy');
 const store = require('./store');
 const ADMINS = (process.env.ADMIN_USERS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
 const PORT = process.env.PORT || 3000;
+// ---- Demo access gate -----------------------------------------------------
+// When SITE_ACCESS_CODE is set, nothing is served without the code: no page, no API,
+// no room list. A correct code sets an HttpOnly cookie that is an HMAC of the code.
+const ACCESS_CODE = (process.env.SITE_ACCESS_CODE || '').trim();
+const ACCESS_SECRET = process.env.SITE_ACCESS_SECRET || ACCESS_CODE;
+const ACCESS_TOKEN = ACCESS_CODE ? crypto.createHmac('sha256', ACCESS_SECRET).update('ludo-access-v1').digest('hex') : '';
+const cookieVal = req => { const m = (req.headers.cookie || '').match(/(?:^|;\s*)ludo_access=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; };
+const hasAccess = req => !ACCESS_CODE || cookieVal(req) === ACCESS_TOKEN;
+const GATE_HTML = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ludo Rooms</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100%) fixed;color:#fff;font-family:system-ui,Arial,sans-serif}.c{background:#2a1f4a;border-radius:18px;padding:22px;max-width:380px;width:92%;box-shadow:0 10px 30px #0008}h1{font-size:20px;margin:0 0 6px}p{opacity:.75;font-size:14px;margin:0 0 14px}input{width:100%;padding:12px;border-radius:10px;border:0;font-size:18px;letter-spacing:3px;text-align:center}button{width:100%;margin-top:10px;padding:12px;border-radius:10px;border:0;background:#7c4dff;color:#fff;font-size:16px;font-weight:700}#m{min-height:20px;margin-top:10px;font-size:14px;text-align:center}</style></head><body><div class="c"><h1>🎲 Ludo Rooms</h1><p>هذه نسخة تجريبية خاصة. دخّل كود الدخول.<br>Private demo. Enter the access code.</p><input id="c" autocomplete="off" inputmode="text" placeholder="access code"><button id="b">دخول / Enter</button><div id="m"></div></div><script>document.getElementById('b').onclick=async function(){var m=document.getElementById('m');m.textContent='...';var r=await fetch('/api/gate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:document.getElementById('c').value})});if(r.ok){location.reload();}else{m.textContent='كود خاطئ / Wrong code';m.style.color='#ff8a80';}};document.getElementById('c').addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('b').click();});</script></body></html>`;
 const SEAT_ORDER = [0, 2, 1, 3]; // 2 players sit opposite
 let db = { users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], reports: [], house: 0 };
 let saveT = null; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { store.save(db, rooms, roomData); } catch (e) { console.error('save failed', e.message); } }, 300); };
@@ -379,6 +388,18 @@ async function api(req, res, url) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
+  if (url === '/api/gate' && req.method === 'POST') {
+    const b = await body(req);
+    if (!ACCESS_CODE || String(b.code || '').trim() !== ACCESS_CODE) return send(res, 403, { error: 'wrong_code' });
+    const secure = String(req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'ludo_access=' + ACCESS_TOKEN + '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' + secure });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+  if (!hasAccess(req)) {
+    if (url.startsWith('/api/')) return send(res, 401, { error: 'gate_required' });
+    res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(GATE_HTML);
+  }
   if (url.startsWith('/api/events/')) {
     const r = rooms.get(url.split('/')[3]); const token = new URL(req.url, 'http://x').searchParams.get('token');
     if (!r) { res.writeHead(404); return res.end(); }

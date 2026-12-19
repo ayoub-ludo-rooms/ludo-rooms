@@ -25,24 +25,39 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Decode the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "KEYSTORE_B64 secret is missing"; exit 1; fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > android/keystore.p12
+          ls -l android/keystore.p12
+
       - name: Build signed release APK
         working-directory: android
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ludo
         run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Remove the key from the workspace
+        if: always()
+        run: rm -f android/keystore.p12
 
       - name: Collect the APK
         run: |
           ls -l android/app/build/outputs/apk/release/
-          cp android/app/build/outputs/apk/release/app-release.apk ludo-rooms-2.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk ludo-rooms-2.1.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: ludo-rooms-apk
-          path: ludo-rooms-2.0.apk
+          path: ludo-rooms-2.1.apk
 
       - name: Publish to a release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0
-          name: Ludo Rooms 2.0
-          body: Installable Android build of Ludo Rooms 2.0 (accounts, Ludo, voice rooms).
-          files: ludo-rooms-2.0.apk
+          tag_name: v2.1
+          name: Ludo Rooms 2.1
+          body: Installable Android build of Ludo Rooms 2.1 (accounts, Ludo, voice rooms).
+          files: ludo-rooms-2.1.apk

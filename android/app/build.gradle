@@ -8,17 +8,18 @@ android {
         applicationId 'com.ayoub.ludorooms'
         minSdk 23
         targetSdk 34
-        versionCode 2
-        versionName '2.0'
+        versionCode 3
+        versionName '2.1'
     }
 
     signingConfigs {
         release {
             storeFile rootProject.file('keystore.p12')
             storeType 'PKCS12'
-            storePassword 'ludo2026'
-            keyAlias 'ludo'
-            keyPassword 'ludo2026'
+            // The keystore is never in the repo. CI writes it from a repository secret.
+            storePassword System.getenv('KS_PASS')
+            keyAlias System.getenv('KS_ALIAS') ?: 'ludo'
+            keyPassword System.getenv('KS_PASS')
         }
     }
 
