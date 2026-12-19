@@ -377,6 +377,7 @@ async function api(req, res, url) {
       username: t.username, avatar: t.avatar, level: E.lvlOf(t.xp || 0, 50), vip: E.vipLvl(t),
       charm: t.charm || 0, charmLvl: E.lvlOf(t.charm || 0, 500), wealth: t.wealth || 0, wealthLvl: E.lvlOf(t.wealth || 0, 500),
       medals, bonds: (t.bonds || []).map(x => ({ with: x.with, type: x.type })), cp: t.cp || null,
+      frame: E.publicInfo(t).frame, bubble: E.publicInfo(t).bubble, vipColor: E.publicInfo(t).vipColor, theme: (E.SHOP.find(x => x.id === t.eq.theme) || E.SHOP[0]).data,
       agent: !!(t.agent && t.agent.status === 'approved'),
       isFriend: !!(meU && (meU.friends || []).some(f => f.toLowerCase() === t.username.toLowerCase())),
       me: !!(meU && meU.username.toLowerCase() === t.username.toLowerCase())

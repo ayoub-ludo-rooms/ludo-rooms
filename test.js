@@ -183,6 +183,40 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const vipMe = (await post('/api/eco/me', { auth })).me;
   ok('VIP level is active', vipMe.vip && vipMe.vip.lvl === 1, JSON.stringify(vipMe.vip));
 
+  // ---- style: buy a frame, equip it, see it on the profile ----
+  await post('/api/admin/grant', { auth: adminA, username: uname, coins: 2000 });
+  const buyFrame = await post('/api/eco/buy', { auth, item: 'frame_gold' });
+  ok('a frame can be bought', buyFrame.ok === true, JSON.stringify(buyFrame).slice(0, 110));
+  const eqFrame = await post('/api/eco/equip', { auth, item: 'frame_gold' });
+  ok('the frame can be equipped', eqFrame.ok === true, JSON.stringify(eqFrame).slice(0, 110));
+  const profMe = await post('/api/profile', { auth, username: uname });
+  ok('the profile shows the equipped frame', profMe.frame === '#ffd54f', String(profMe.frame));
+  ok('the profile reports it is my own account', profMe.me === true);
+  ok('the profile carries a theme', !!(profMe.theme && profMe.theme.colors && profMe.theme.colors.length === 4), JSON.stringify(profMe.theme || null).slice(0, 80));
+
+  // ---- the three relationship bands, then CP ----
+  const u3 = 'p3x' + Math.floor(Math.random() * 1e6), u4 = 'p4x' + Math.floor(Math.random() * 1e6);
+  const a3 = (await post('/api/register', { username: u3, password: 'secret123' })).auth;
+  const a4 = (await post('/api/register', { username: u4, password: 'secret123' })).auth;
+  const bands = [['brother', uname2, auth2], ['friend', u4, a4], ['love', u3, a3]];
+  for (const [type, partner, pauth] of bands) {
+    const pr = await post('/api/eco/bond', { auth, op: 'propose', username: partner, type });
+    const ac = await post('/api/eco/bond', { auth: pauth, op: 'accept', username: uname });
+    const mine = await post('/api/profile', { auth, username: uname });
+    const theirs = await post('/api/profile', { auth: pauth, username: partner });
+    ok('bond of type ' + type + ' is accepted and shows on both sides',
+      pr.ok && ac.ok && (mine.bonds || []).some(b => b.type === type && b.with === partner) && (theirs.bonds || []).some(b => b.with === uname),
+      JSON.stringify({ pr: pr.error || 'ok', ac: ac.error || 'ok' }));
+  }
+  const cpPr = await post('/api/eco/cp', { auth, op: 'propose', username: u4 });
+  const cpAc = await post('/api/eco/cp', { auth: a4, op: 'accept', username: uname });
+  const cpMine = await post('/api/profile', { auth, username: uname });
+  const cpTheirs = await post('/api/profile', { auth: a4, username: u4 });
+  ok('CP is paired on both accounts', cpPr.ok && cpAc.ok && cpMine.cp === u4 && cpTheirs.cp === uname, JSON.stringify({ pr: cpPr.error || 'ok', ac: cpAc.error || 'ok', a: cpMine.cp, b: cpTheirs.cp }));
+  const cpBreak = await post('/api/eco/cp', { auth, op: 'break' });
+  const cpAfter = await post('/api/profile', { auth: a4, username: u4 });
+  ok('CP can be broken and clears on the other side', cpBreak.ok === true && !cpAfter.cp, String(cpAfter.cp));
+
   // ---- leave a lobby room open, then restart the server ----
   const lobby = await post('/api/create', { auth, name: uname, stake: 0, public: true, chairs: 12 });
   const sit = await post('/api/sit', { code: lobby.code, token: lobby.token, i: 3 });
