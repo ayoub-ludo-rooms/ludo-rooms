@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.ayoub.ludorooms'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.ayoub.ludorooms'
+        minSdk 23
+        targetSdk 34
+        versionCode 2
+        versionName '2.0'
+    }
+
+    signingConfigs {
+        release {
+            storeFile rootProject.file('keystore.p12')
+            storeType 'PKCS12'
+            storePassword 'ludo2026'
+            keyAlias 'ludo'
+            keyPassword 'ludo2026'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
