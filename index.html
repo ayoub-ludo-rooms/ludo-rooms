@@ -192,10 +192,10 @@ function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.se
  $('bonds').innerHTML=bars.join('');
  $('players').innerHTML=S.players.filter(p=>!p.spec).map(p=>`<span class="pill ${S.status==='playing'&&S.turn===p.seat?'turn':''}" onclick="profile(${p.seat})" style="background:${COL[p.seat]};${p.connected?'':'opacity:.5'}">🎲 ${p.avatar||''} ${esc(p.name)}${p.seat===S.you?' (أنت)':''}${p.finished?' 🏆':''}</span>`).join('');
  const np=S.players.filter(p=>!p.spec).length;
- $('lobbyBtns').style.display=lobby?'flex':'none';$('addbot').style.display=host?'block':'none';$('start').style.display=host?'block':'none';$('addbot').disabled=np>=4||S.stake>0;$('start').disabled=np<2;
+ $('lobbyBtns').style.display=lobby?'flex':'none';$('addbot').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';$('start').style.display=host?'block':'none';$('addbot').disabled=np>=4||S.stake>0;$('start').disabled=np<2;
  $('takeseat').style.display=(lobby&&me.spec&&np<4&&!S.stake)?'block':'none';
  $('stakeinfo').textContent=S.stake?'🪙 Stake '+S.stake+' · Pot '+S.pot:'';
- $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('cardbox').style.display=(!lobby&&(S.type==='tod'||S.type==='lang'))?'block':'none';
+ $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('cardbox').style.display=(S.type==='tod'||S.type==='lang')?'block':'none';
  $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':'▶ ابدأ / Start Ludo';$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
  if(S.type==='dominoes')renderDom();if(S.type==='tod'||S.type==='lang')renderCard();
  $('dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'-';
