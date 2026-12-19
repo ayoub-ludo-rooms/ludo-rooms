@@ -14,7 +14,7 @@ const ok = (name, cond, extra) => { console.log((cond ? 'PASS ' : 'FAIL ') + nam
 
 function startServer() {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: Object.assign({}, process.env, { PORT: String(PORT), DATA_DIR: DIR, BOT_MS: '10', TURN_MS: '15', DEV_CODES: '1', ADMIN_USERS: 'ayoub' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: Object.assign({}, process.env, { PORT: String(PORT), DATA_DIR: DIR, BOT_MS: '10', TURN_MS: '15', NO_MOVE_MS: '20', DEV_CODES: '1', ADMIN_USERS: 'ayoub' }), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const onData = d => { out += d.toString(); if (out.includes('Ludo Rooms on')) resolve(p); };
     p.stdout.on('data', onData); p.stderr.on('data', d => { const s = d.toString(); out += s; if (!/SECURITY WARNING|deprecat/i.test(s)) process.stderr.write('[server] ' + s); });
@@ -161,6 +161,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const list = await post('/api/rooms', {});
   const types = (list.rooms || []).map(r => r.type);
   ok('room discovery shows types', types.includes('dominoes') || types.includes('tod') || types.includes('lang'), JSON.stringify(types));
+
+  // ---- gifts, diamonds, VIP and the leaderboards ----
+  const gBefore = { a: (await post('/api/eco/me', { auth })).me.coins, b: (await post('/api/eco/me', { auth: auth2 })).me.diamonds };
+  const g1 = await post('/api/eco/giftuser', { auth, username: uname2, gift: 'rose', qty: 1 });
+  ok('a gift can be sent to another account', g1.ok === true, JSON.stringify(g1));
+  const gAfterA = (await post('/api/eco/me', { auth })).me.coins;
+  const gAfterB = (await post('/api/eco/me', { auth: auth2 })).me;
+  ok('sender paid the gift price', gAfterA === gBefore.a - 10, gBefore.a + ' -> ' + gAfterA);
+  ok('receiver earned diamonds and charm', gAfterB.diamonds === gBefore.b + 7 && gAfterB.charm >= 7, gBefore.b + ' -> ' + gAfterB.diamonds + ' diamonds, charm ' + gAfterB.charm);
+  const selfGift = await post('/api/eco/giftuser', { auth, username: uname, gift: 'rose' });
+  ok('you cannot gift yourself', selfGift.error === 'user_not_found', JSON.stringify(selfGift));
+  const poorGift = await post('/api/eco/giftuser', { auth: auth2, username: uname, gift: 'rocket' });
+  ok('a gift you cannot afford is refused', poorGift.error === 'not_enough_coins', JSON.stringify(poorGift));
+  const top = await post('/api/eco/top', { auth });
+  ok('leaderboards return charm, wealth and coins', !!(top.charm && top.wealth && top.coins), JSON.stringify(Object.keys(top)));
+  const adminA = (await post('/api/auth/test', { admin: true })).auth;
+  await post('/api/admin/grant', { auth: adminA, username: uname, coins: 5000 });
+  const vipBuy = await post('/api/eco/vip', { auth, lvl: 1 });
+  ok('VIP can be bought with coins', vipBuy.ok === true, JSON.stringify(vipBuy).slice(0, 120));
+  const vipMe = (await post('/api/eco/me', { auth })).me;
+  ok('VIP level is active', vipMe.vip && vipMe.vip.lvl === 1, JSON.stringify(vipMe.vip));
 
   // ---- leave a lobby room open, then restart the server ----
   const lobby = await post('/api/create', { auth, name: uname, stake: 0, public: true, chairs: 12 });

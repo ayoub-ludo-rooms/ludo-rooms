@@ -73,7 +73,7 @@ function doRoll(r, p) {
   if (r.sixes >= 3) { r.log = p.name + ' rolled three 6s: turn lost'; r.sixes = 3; endTurn(r, false); return; }
   r.movable = G.legalMoves(r.pieces, p.seat, r.dice);
   r.log = p.name + ' rolled ' + r.dice;
-  if (!r.movable.length) { const d = r.dice; r.dice = d; broadcast(r); setTimeout(() => { if (r.status === 'playing') { r.log = p.name + ' has no move'; endTurn(r, false); broadcast(r); } }, 1200); return; }
+  if (!r.movable.length) { const d = r.dice; r.dice = d; broadcast(r); setTimeout(() => { if (r.status === 'playing') { r.log = p.name + ' has no move'; endTurn(r, false); broadcast(r); } }, +(process.env.NO_MOVE_MS || 1200)); return; }
   schedule(r);
 }
 function doMove(r, p, piece) {
@@ -217,6 +217,26 @@ function ecoApi(url, b, res) {
       if (b.op === 'decline' || u.cp || f.cp) { f.coins += 520; return ok(); } u.cp = f.username; f.cp = u.username; return ok(); }
     if (b.op === 'break') { if (!u.cp) return bad('no_partner'); const f = dbUser(u.cp); if (f) f.cp = null; u.cp = null; return ok(); }
     return bad('bad_op');
+  }
+  if (A === 'giftuser') { // send a gift to any account, outside a room
+    const t = dbUser(b.username);
+    if (!t || t === u) return bad('user_not_found');
+    const g = E.GIFTS.find(x => x.id === b.gift);
+    if (!g) return bad('no_gift');
+    const qty = Math.max(1, Math.min(99, parseInt(b.qty) || 1));
+    const cost = g.cost * qty;
+    if (u.coins < cost) return bad('not_enough_coins');
+    if (u.coins - (u.locked || 0) < cost) return bad('stake_winnings_cannot_be_gifted');
+    E.ensure(t);
+    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20));
+    const dia = Math.floor(cost * 0.7);
+    t.charm += dia; t.diamonds += dia; E.medals(t); E.medals(u); E.fix(u); save();
+    return ok({ to: t.username, gift: g.id, diamonds: dia });
+  }
+  if (A === 'top') {
+    const all = Object.values(db.users).filter(x => !x.banned);
+    const by = k => all.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0)).slice(0, 10).map(x => ({ username: x.username, avatar: x.avatar, value: x[k] || 0 }));
+    return send(res, 200, { charm: by('charm'), wealth: by('wealth'), coins: by('coins') });
   }
   if (A === 'agents') return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent || null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1' });
   if (A === 'exchange') { // OFF by default. Gift earnings (diamonds) only, never coins or stake winnings. Cash is settled outside the app.
