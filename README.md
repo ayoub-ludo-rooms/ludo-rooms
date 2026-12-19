@@ -1,35 +1,59 @@
-# Ludo Rooms - Stage 1
-Online multiplayer Ludo with rooms, chat and bots. No dependencies, needs Node 18+.
+# Ludo Rooms
 
-    node server.js        # http://localhost:3000  (PORT env to change)
-    npm test              # rules tests + a full 4-player game through the server
+Online Ludo with voice rooms, chairs, gifts and a coin wallet. Stage 2.
 
-Create a room, share the 5-letter code/link, add bots or friends (2-4 players), Start.
-Rules: 6 to leave base, 6/capture/home = extra turn, three 6s lose the turn, exact roll to finish, stars + start squares are safe.
+Live: https://ludo-rooms-grcf.onrender.com
 
-## What is built
-Rooms + Ludo + chat + bots; accounts (username/password, email code, phone code worldwide in E.164, Facebook login); friends; public rooms; WebRTC voice; coins wallet (500 welcome coins, daily bonus, daily tasks); gifts with animations (roses to golden lion) plus frames/bubbles/themes as gifts; shop + backpack; levels (play, wealth, charm), VIP 1-5, medals, CP couples; stake rooms (100-5000 coins, winner takes 90%, 10% house); agent system (apply, admin approves, agents sell coins to users); reports, word filter, ban, admin panel; PWA (installable on Android/iOS home screen).
+## What is in this stage
 
-## Configuration (env vars)
-| Var | Purpose |
-|---|---|
-| PORT, DATA_DIR | port, where data.json lives |
-| ADMIN_USERS | comma list of usernames that get the admin panel |
-| DEV_CODES=1 | TEST ONLY: show email/SMS codes on screen instead of sending |
-| PAYMENTS_TEST=1 | TEST ONLY: coin packs credit instantly with no payment |
-| MAIL_PROVIDER=brevo, BREVO_KEY, MAIL_FROM | real email codes (Brevo free tier) |
-| SMS_PROVIDER=twilio, TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM | real SMS codes (Twilio, paid per SMS, works in all countries) |
-| FB_APP_ID, FB_APP_SECRET | Facebook login (free Facebook developer app) |
-| PAYMENT_PROVIDER | real coin purchases: needs createCheckout + webhook wired in server.js (not wired) |
-| ALLOW_DIAMOND_EXCHANGE=1 | OFF by default: lets users send gift earnings (diamonds) to agents |
-| TURN_MS | idle seconds before a human turn is auto-played (default 25000) |
+- **Accounts.** Sign up and sign in with a username and password (scrypt hashes), or with a
+  one-time code sent to an email address or a phone number. In this trial `DEV_CODES=1` shows the
+  code on screen instead of sending a message, so both flows work end to end without a mail or SMS
+  provider. Facebook login is wired but off until an app id and secret exist.
+- **Persistent storage.** Users, sessions, coins, rooms, chairs, seats and a game in progress are
+  written to Postgres (`DATABASE_URL`) in one transaction per change. Without `DATABASE_URL` the
+  server falls back to a JSON file, which is what local development and `npm test` use.
+- **Ludo.** Four players, four pieces each, dice, six grants another roll, three sixes loses the
+  turn, capture on the track, safe squares, home column, win detection, rematch, and a bot that
+  plays the turn for anyone who is disconnected.
+- **Voice.** WebRTC mesh between the players sitting in chairs, signalled through the app
+  (`/api/voice`, `/api/signal`). Audio is peer to peer; the server only relays SDP and ICE.
+- **Economy.** Coins, diamonds, VIP, medals, shop items, daily reward, tasks, CP and bonds.
+  Stake rooms hold coins in escrow and pay the winner. Gift diamonds can be exchanged with an
+  agent only when `ALLOW_DIAMOND_EXCHANGE=1`, which is off. There is no cash-out and no real money
+  anywhere: `PAYMENTS_TEST=1` gives a fake coin pack, and the payment provider hook is a stub.
 
-## Money rules in the code
-- No code moves or pays real money. Coin purchase is gated until a payment provider is wired.
-- Coins won in stake rooms are locked: they cannot be gifted or sent to agents, and there is no route from them to cash.
-- Gift earnings are diamonds (70% of gift value). Their exchange with agents is a switch that is OFF.
-- Agents sell coins to users; the cash side happens outside the app.
+## Run it
 
-## Free hosting (Render)
-Push this folder to a GitHub repo, then on render.com: New > Blueprint (uses render.yaml), Free plan. https URL needed for the mic.
-Free-tier limits: sleeps after 15 min idle, and data.json is wiped on restart (a free database is needed before real users).
+```bash
+npm install
+npm test                 # end-to-end test, file storage
+DATABASE_URL=postgres://... node server.js
+```
+
+Environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `PORT` | HTTP port, default 3000 |
+| `DATABASE_URL` | Postgres connection string. Empty means a JSON file in `DATA_DIR`. |
+| `DATA_DIR` | Where the JSON fallback lives, default the repo directory |
+| `ADMIN_USERS` | Comma separated usernames that see the admin panel |
+| `DEV_CODES` | `1` shows email and SMS codes on screen instead of sending them |
+| `PAYMENTS_TEST` | `1` enables the fake coin pack |
+| `ALLOW_DIAMOND_EXCHANGE` | `1` lets gift diamonds move to an agent. Off by default. |
+| `TURN_MS` / `BOT_MS` | Turn timers in milliseconds |
+
+## API
+
+`POST /api/register`, `/api/login`, `/api/me`, `/api/friend`, `/api/rooms`, `/api/create`,
+`/api/join`, `/api/start`, `/api/roll`, `/api/move`, `/api/chat`, `/api/gift`, `/api/sit`,
+`/api/stand`, `/api/invite`, `/api/invreply`, `/api/voice`, `/api/mute`, `/api/signal`,
+`/api/poll`, `/api/eco/*`, `/api/admin/*`, `/api/auth/*`. `GET /api/health` reports the storage
+backend and how many users, sessions and rooms are loaded.
+
+## Still a stub
+
+- Real email and SMS delivery (needs a provider key).
+- Facebook login (needs an app id and secret).
+- Real payments, and any cash-out. Both are deliberately not built.

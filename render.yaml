@@ -3,7 +3,7 @@ services:
     name: ludo-rooms
     runtime: node
     plan: free
-    buildCommand: "true"
+    buildCommand: "npm install"
     startCommand: node server.js
     healthCheckPath: /
     envVars:
@@ -15,3 +15,5 @@ services:
         value: ayoub
       - key: DATA_DIR
         value: /tmp
+      - key: DATABASE_URL
+        sync: false

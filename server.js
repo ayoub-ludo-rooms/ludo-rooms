@@ -1,19 +1,26 @@
-// Ludo Rooms - Stage 1. Zero dependencies: node server.js  (PORT env, default 3000)
+// Ludo Rooms - Stage 2. Accounts, persistent Postgres storage, Ludo, voice rooms.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const G = require('./game');
 const E = require('./economy');
+const store = require('./store');
 const ADMINS = (process.env.ADMIN_USERS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
 const PORT = process.env.PORT || 3000;
 const SEAT_ORDER = [0, 2, 1, 3]; // 2 players sit opposite
-const DATA = path.join(process.env.DATA_DIR || __dirname, 'data.json');
-let db = { users: {}, sessions: {} };
-try { db = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch {}
-let saveT = null; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(DATA, JSON.stringify(db), () => {}), 500); };
+let db = { users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], reports: [], house: 0 };
+let saveT = null; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { store.save(db, rooms, roomData); } catch (e) { console.error('save failed', e.message); } }, 300); };
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 db.reports = db.reports || [];
 const userOf = tok => { const k = tok && db.sessions[tok]; const u = k && db.users[k]; return u && !u.banned ? E.ensure(u) : null; };
 const dbUser = name => name ? db.users[String(name).toLowerCase()] : null;
 const rooms = new Map();
+// Serialised room shape: everything a restarted server needs to put the room back.
+const roomData = r => ({ code: r.code, public: !!r.public, stake: r.stake || 0, chairs: r.chairs || 8, locked: r.locked || [], status: r.status, turn: r.turn, dice: r.dice, sixes: r.sixes || 0, movable: r.movable || [], pieces: r.pieces, winners: r.winners || [], log: r.log || '', awarded: !!r.awarded,
+  players: r.players.map(p => ({ token: p.token, name: p.name, avatar: p.avatar, user: p.user, seat: p.seat, bot: !!p.bot, host: !!p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, finished: !!p.finished, hostMuted: !!p.hostMuted })),
+  chat: r.chat.slice(-60), invites: r.invites || {}, last: r.last });
+function reviveRoom(d) {
+  return Object.assign({}, d, { clients: new Set(), timer: null, invites: d.invites || {}, chat: d.chat || [], locked: d.locked || [], movable: d.movable || [], winners: d.winners || [], sixes: d.sixes || 0,
+    players: (d.players || []).map(p => Object.assign({}, p, { connected: false, voice: false, muted: false, queue: [], pollAt: 0 })) });
+}
 const rid = n => crypto.randomBytes(n).toString('hex');
 const newCode = () => { let c; do { c = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join(''); } while (rooms.has(c)); return c; };
 
@@ -36,7 +43,7 @@ function emit(r, name, data, token) { // SSE push plus a queue for clients that 
   for (const p of r.players) if ((!token || p.token === token) && p.pollAt > Date.now() - 15000) { (p.queue = p.queue || []).push({ ev: name, data: payload }); if (p.queue.length > 100) p.queue.shift(); }
 }
 function broadcast(r) {
-  r.last = Date.now();
+  r.last = Date.now(); save();
   for (const c of r.clients) { const me = r.players.find(p => p.token === c.token); c.res.write('data: ' + JSON.stringify(publicState(r, me)) + '\n\n'); }
 }
 function nextSeat(r) {
@@ -376,10 +383,28 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(ka); r.clients.delete(c); const m = r.players.find(p => p.token === token); if (m && ![...r.clients].some(x => x.token === token)) { m.connected = false; broadcast(r); } });
     return;
   }
+  if (url === '/api/health') { const s = store.status(); return send(res, 200, { ok: true, store: s.mode, lastWrite: s.lastWrite, users: Object.keys(db.users).length, rooms: rooms.size, sessions: Object.keys(db.sessions).length }); }
   if (req.method === 'POST' && url.startsWith('/api/')) return api(req, res, url);
   const PUBDIR = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname; const rel = url === '/' ? 'index.html' : url.replace(/\.\./g, ''); if (PUBDIR === __dirname && !['index.html', '/manifest.webmanifest', '/icon.svg', '/sw.js'].includes(rel)) { res.writeHead(404); return res.end('not found'); } const f = path.join(PUBDIR, rel);
   fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); res.end(d); });
 });
 setInterval(() => { for (const [k, r] of rooms) if (Date.now() - r.last > 6 * 3600e3 && r.clients.size === 0) { if (r.status === 'lobby') r.players.forEach(p => refund(r, p)); rooms.delete(k); save(); } }, 600e3);
-if (require.main === module) server.listen(PORT, () => console.log('Ludo Rooms on http://localhost:' + PORT));
+async function boot() {
+  let backend = 'file';
+  try {
+    backend = await store.init();
+    const snap = await store.load();
+    db = Object.assign({ users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], reports: [], house: 0 }, snap.db);
+    for (const d of snap.rooms) { try { const r = reviveRoom(d); rooms.set(r.code, r); } catch (e) { console.error('room restore failed', e.message); } }
+    // A game in progress gets a grace window: everyone is treated as present for one turn,
+    // and the bots keep the game moving if nobody comes back.
+    for (const r of rooms.values()) if (r.status === 'playing') { r.players.forEach(p => { p.connected = true; }); schedule(r); }
+    console.log('store: ' + backend + ' | users: ' + Object.keys(db.users).length + ' | sessions: ' + Object.keys(db.sessions).length + ' | rooms restored: ' + rooms.size);
+  } catch (e) { console.error('boot: store unavailable, running in memory only:', e.message); }
+  server.listen(PORT, () => console.log('Ludo Rooms on http://localhost:' + PORT));
+}
+
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => { console.log(sig + ': flushing store'); try { store.save(db, rooms, roomData); await store.flush(); await store.close(); } catch {} process.exit(0); });
+
+if (require.main === module) boot();
 module.exports = server;
