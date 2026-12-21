@@ -929,7 +929,9 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/health') { const s = store.status(); return send(res, 200, { ok: true, store: s.mode, lastWrite: s.lastWrite, users: Object.keys(db.users).length, rooms: rooms.size, sessions: Object.keys(db.sessions).length }); }
   if (req.method === 'POST' && url.startsWith('/api/')) return api(req, res, url);
   const PUBDIR = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname; const rel = url === '/' ? 'index.html' : url.replace(/\.\./g, ''); if (PUBDIR === __dirname && !['index.html', '/manifest.webmanifest', '/icon.svg', '/sw.js'].includes(rel)) { res.writeHead(404); return res.end('not found'); } const f = path.join(PUBDIR, rel);
-  fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); res.end(d); });
+  fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } // the app shell and the worker are never cached by the phone, so a deploy reaches every phone on the next open
+  const ext = path.extname(f), nocache = ext === '.html' || rel === 'sw.js';
+  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', ...(nocache ? { 'Cache-Control': 'no-store, must-revalidate' } : { 'Cache-Control': 'public, max-age=300' }) }); res.end(d); });
 });
 setInterval(() => { try { checkPrizes(); } catch (e) { console.error('prize check failed', e.message); } }, 3600000);
 setInterval(() => { for (const [k, r] of rooms) if (Date.now() - r.last > 6 * 3600e3 && r.clients.size === 0) { if (r.status === 'lobby') r.players.forEach(p => refund(r, p)); rooms.delete(k); save(); } }, 600e3);
