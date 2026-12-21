@@ -364,9 +364,9 @@ function pollLang(){
 }
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600);}
 function modal(t,h){$('mt').textContent=t;$('mb').innerHTML=h;$('modal').style.display='flex';}
-function closeModal(){openProfile=null;$('modal').style.display='none';if(langT){clearInterval(langT);langT=null;api('lang/cancel',{});}}
+function closeModal(){giftOpen=false;openProfile=null;$('modal').style.display='none';if(langT){clearInterval(langT);langT=null;api('lang/cancel',{});}}
 function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`🪙 ${m.coins} · 🔺 ${m.yakut||0} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
-let openProfile=null;
+let openProfile=null;let giftOpen=false;
 async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)return;ECO=r;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;$('adminbtn').style.display=r.isAdmin?'inline-block':'none';updateWallet();draw();if((r.me.bondReq||[]).length)toast('🤝 '+r.me.bondReq.length+' relationship request(s): Bonds');if(openProfile&&document.querySelector('.modal'))profileCard(openProfile);}
 async function ecoCall(op,b){const r=await api('eco/'+op,b);if(r.error){toast('⚠ '+r.error);return r;}if(r.me){ECO.me=r.me;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;updateWallet();draw();}return r;}
 const price=c=>c?c+' 🪙':'free';
@@ -479,12 +479,16 @@ window.act=act;
 // gifts in room
 let giftTo=null;
 function pillClickOld(seat){if(seat===S.you)return;const p=S.players.find(x=>x.seat===seat);if(p&&!p.bot){const r=prompt('Report '+p.name+'? Type a reason (Cancel = open gift menu)');if(r)api('report',{seat,reason:r});else{giftTo=seat;openGift();}}}
-async function openGift(){if(!auth)return toast('Login to send gifts');if(!ECO)await loadEco();
+function supportLine(){const s=(ECO&&ECO.me&&ECO.me.support)||{level:1,spent:0,left:0,next:null};const n=v=>(+v||0).toLocaleString('en-US');
+ return '<div class="small" style="display:flex;gap:5px;align-items:center;justify-content:center;background:#1f1740;border:1px solid #3b2f6b;border-radius:10px;padding:5px 8px;margin:0 0 6px;font-size:12px;white-space:nowrap;overflow:hidden">'
+  +'<span>🟢 Lv'+s.level+'</span><b>'+n(s.spent)+'</b><span>given</span>'
+  +(s.next==null?'<span>· top level</span>':'<b>'+n(s.left)+'</b><span>left to Lv'+(s.level+1)+'</span>')+'</div>';}
+async function openGift(){if(!auth)return toast('Login to send gifts');if(!ECO)await loadEco();giftOpen=true;
  const all=(S&&S.players?S.players.filter(p=>p.user&&!p.bot):[]);
  const rec=all.filter(p=>p.seat!==S.you);
  if(rec.length&&!rec.find(p=>p.seat===giftTo))giftTo=rec[0].seat;
  const meP=all.find(p=>p.seat===S.you);
- const pick='<div class="pl">'+(meP?'<span class="pill" style="background:'+COL[meP.seat]+';'+(giftTo===meP.seat?'outline:3px solid #fff':'')+'" onclick="giftTo='+meP.seat+';openGift()">'+esc(meP.name)+' (you)</span>':'')+rec.map(p=>'<span class="pill" style="background:'+COL[p.seat]+';'+(p.seat===giftTo?'outline:3px solid #fff':'')+'" onclick="giftTo='+p.seat+';openGift()">'+esc(p.name)+'</span>').join('')+'</div>'
+ const pick=supportLine()+'<div class="pl">'+(meP?'<span class="pill" style="background:'+COL[meP.seat]+';'+(giftTo===meP.seat?'outline:3px solid #fff':'')+'" onclick="giftTo='+meP.seat+';openGift()">'+esc(meP.name)+' (you)</span>':'')+rec.map(p=>'<span class="pill" style="background:'+COL[p.seat]+';'+(p.seat===giftTo?'outline:3px solid #fff':'')+'" onclick="giftTo='+p.seat+';openGift()">'+esc(p.name)+'</span>').join('')+'</div>'
    +(rec.length?'':'<div class="small">You are alone in this room. A gift to yourself is fine: you pay the price and its value lands in your own yakut. Or type a username.</div>')
    +'<input id="gu2" placeholder="username / اسم المستخدم (اختياري)">';
  const tile=g=>'<div class="gift'+(g.kind==='mult'?' mult':'')+'" title="'+g.cost+' coins'+(g.kind==='mult'?', the receiver gets one tenth of it':', the receiver gets all of it')+'" onclick="sendGift(\''+g.id+'\')"><b>'+g.emoji+'</b>'+esc(g.name)+'<br>'+kc(g.cost)+'🪙'+(g.kind==='mult'?'<div class="mrecv">→ 1/10</div>':'')+'</div>';
@@ -494,10 +498,10 @@ async function openGift(){if(!auth)return toast('Login to send gifts');if(!ECO)a
   +(ECO.gifts.some(g=>g.season)?'<b>🎉 '+esc((ECO.season||{}).label||'Season')+'</b><div class="grid">'+ECO.gifts.filter(g=>g.season).map(tile).join('')+'</div>':'')
   +'<b>💞 Relationship gifts</b><div class="grid">'+rel+'</div><div class="small">The relationship is made the moment the gift is sent.</div>'
   +'<div class="row" style="margin-top:8px"><span class="small">x</span><input id="gq" type="number" min="1" max="99" value="1" style="flex:0 0 70px"></div>');}
-async function sendGift(id){const typed=(document.getElementById('gu2')||{}).value;
- if(typed){const r=await ecoCall('giftuser',{username:typed,gift:id,qty:+(document.getElementById('gq')||{value:1}).value});if(r.ok){closeModal();if(r.jackpot)jackpotFx(r.mult,r.jackpot);else toast('🎁 Sent to '+r.to);}return;}
+async function sendGift(id){const typed=(document.getElementById('gu2')||{}).value;const stay=giftOpen;
+ if(typed){const r=await ecoCall('giftuser',{username:typed,gift:id,qty:+(document.getElementById('gq')||{value:1}).value});if(r.ok){closeModal();if(r.jackpot)jackpotFx(r.mult,r.jackpot);else toast('🎁 Sent to '+r.to);await loadEco();if(stay)openGift();}return;}
  if(giftTo==null)return toast('Pick someone first');
- const r=await api('gift',{to:giftTo,gift:id,qty:+(document.getElementById('gq')||{value:1}).value});if(r.error)toast('⚠ '+r.error);else{closeModal();loadEco();}}
+ const r=await api('gift',{to:giftTo,gift:id,qty:+(document.getElementById('gq')||{value:1}).value});if(r.error)toast('⚠ '+r.error);else{closeModal();await loadEco();if(stay)openGift();}}
 window.sendGift=sendGift;$('giftbtn').onclick=openGift;
 function chEl(seat){const p=S&&S.players.find(x=>x.seat===seat);return p&&p.chair!=null?document.getElementById('ch'+p.chair):null}
 function giftBanner(g){const f=S&&S.players.find(p=>p.seat===g.from),t=S&&S.players.find(p=>p.seat===g.to);

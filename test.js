@@ -689,6 +689,9 @@ ok('each scale has 100 levels, steps that rise every time and a 1.5M last step',
     ok('a fresh account is level 1 on all three', p0.play.level === 1 && p0.support.level === 1 && p0.reception.level === 1, JSON.stringify({ play: p0.play, sup: p0.support, rec: p0.reception }));
     await post('/api/admin/grant', { auth: adm, username: n1, coins: 5000 });
     await post('/api/eco/giftuser', { auth: a1, username: n2, gift: 'g1000', qty: 5 }); // 5,000 given, 5,000 received
+    const eco1 = await post('/api/eco/me', { auth: a1 });
+    ok('the gift sheet reads the giver\'s own level and what is left for the next one', eco1.me.support && eco1.me.support.spent === 5000 && eco1.me.support.level === 2 && eco1.me.support.next === 12000 && eco1.me.support.left === 7000, JSON.stringify(eco1.me.support));
+    ok('the gift sheet shows that line above the tiles', (()=>{const h=fs.readFileSync('index.html','utf8');return h.includes('function supportLine(') && h.includes("const pick=supportLine()+'<div class=\"pl\">'");})(), 'supportLine above the gift tiles');
     const p1 = await post('/api/profile', { auth: a1, username: n1 });
     const p2 = await post('/api/profile', { auth: a1, username: n2 });
     ok('5,000 given reaches support level 2 on the new scale', p1.support.level === 2 && p1.support.spent === 5000, JSON.stringify(p1.support));
