@@ -180,15 +180,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // ---- gifts, diamonds, VIP and the leaderboards ----
   const gBefore = { a: (await post('/api/eco/me', { auth })).me.coins, b: (await post('/api/eco/me', { auth: auth2 })).me.diamonds };
-  const g1 = await post('/api/eco/giftuser', { auth, username: uname2, gift: 'rose', qty: 1 });
+  const g1 = await post('/api/eco/giftuser', { auth, username: uname2, gift: 'g5', qty: 1 });
   ok('a gift can be sent to another account', g1.ok === true, JSON.stringify(g1));
   const gAfterA = (await post('/api/eco/me', { auth })).me.coins;
   const gAfterB = (await post('/api/eco/me', { auth: auth2 })).me;
-  ok('sender paid the gift price', gAfterA === gBefore.a - 10, gBefore.a + ' -> ' + gAfterA);
-  ok('receiver earned diamonds and charm', gAfterB.diamonds === gBefore.b + 7 && gAfterB.charm >= 7, gBefore.b + ' -> ' + gAfterB.diamonds + ' diamonds, charm ' + gAfterB.charm);
-  const selfGift = await post('/api/eco/giftuser', { auth, username: uname, gift: 'rose' });
+  ok('sender paid the gift price', gAfterA === gBefore.a - 5, gBefore.a + ' -> ' + gAfterA);
+  ok('receiver earned diamonds and charm', gAfterB.diamonds === gBefore.b + 3 && gAfterB.charm >= 3, gBefore.b + ' -> ' + gAfterB.diamonds + ' diamonds, charm ' + gAfterB.charm);
+  const selfGift = await post('/api/eco/giftuser', { auth, username: uname, gift: 'g5' });
   ok('you cannot gift yourself', selfGift.error === 'user_not_found', JSON.stringify(selfGift));
-  const poorGift = await post('/api/eco/giftuser', { auth: auth2, username: uname, gift: 'rocket' });
+  const poorGift = await post('/api/eco/giftuser', { auth: auth2, username: uname, gift: 'g5000' });
   ok('a gift you cannot afford is refused', poorGift.error === 'not_enough_coins', JSON.stringify(poorGift));
   const top = await post('/api/eco/top', { auth });
   ok('leaderboards return charm, wealth and coins', !!(top.charm && top.wealth && top.coins), JSON.stringify(Object.keys(top)));
@@ -214,16 +214,50 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const u3 = 'p3x' + Math.floor(Math.random() * 1e6), u4 = 'p4x' + Math.floor(Math.random() * 1e6);
   const a3 = (await post('/api/register', { username: u3, password: 'secret123' })).auth;
   const a4 = (await post('/api/register', { username: u4, password: 'secret123' })).auth;
-  const bands = [['brother', uname2, auth2], ['friend', u4, a4], ['love', u3, a3]];
-  for (const [type, partner, pauth] of bands) {
-    const pr = await post('/api/eco/bond', { auth, op: 'propose', username: partner, type });
-    const ac = await post('/api/eco/bond', { auth: pauth, op: 'accept', username: uname });
+  await post('/api/admin/grant', { auth: adminA, username: uname, coins: 500000 });
+  const oldFlow = await post('/api/eco/bond', { auth, op: 'propose', username: u3, type: 'love' });
+  ok('the old request-and-accept flow is closed', oldFlow.error === 'use_bond_gift', JSON.stringify(oldFlow));
+  const bands = [['brother', uname2, auth2, 80000], ['friend', u4, a4, 80000], ['love', u3, a3, 100000]];
+  for (const [type, partner, pauth, price] of bands) {
+    const before = (await post('/api/eco/me', { auth })).me.coins;
+    const pr = await post('/api/eco/bondgift', { auth, username: partner, type });
+    const after = (await post('/api/eco/me', { auth })).me.coins;
     const mine = await post('/api/profile', { auth, username: uname });
     const theirs = await post('/api/profile', { auth: pauth, username: partner });
-    ok('bond of type ' + type + ' is accepted and shows on both sides',
-      pr.ok && ac.ok && (mine.bonds || []).some(b => b.type === type && b.with === partner) && (theirs.bonds || []).some(b => b.with === uname),
-      JSON.stringify({ pr: pr.error || 'ok', ac: ac.error || 'ok' }));
+    const pme = (await post('/api/eco/me', { auth: pauth })).me;
+    ok('the ' + type + ' gift makes the relationship at once, on both sides',
+      pr.ok === true && pr.price === price && (mine.bonds || []).some(b => b.type === type && b.with === partner) && (theirs.bonds || []).some(b => b.with === uname),
+      JSON.stringify({ err: pr.error || 'ok', price: pr.price }));
+    ok('the ' + type + ' gift costs its price and the receiver gets it as yakut', before - after === price && pme.yakut >= price, (before - after) + ' paid, receiver yakut ' + pme.yakut);
   }
+  const dupBond = await post('/api/eco/bondgift', { auth, username: uname2, type: 'friend' });
+  ok('the same person cannot be bonded twice', dupBond.error === 'already_bonded', JSON.stringify(dupBond));
+  const u5 = 'p5x' + Math.floor(Math.random() * 1e6);
+  await post('/api/register', { username: u5, password: 'secret123' });
+  const twoLoves = await post('/api/eco/bondgift', { auth, username: u5, type: 'love' });
+  ok('only one love bond is allowed', twoLoves.error === 'already_has_love_bond', JSON.stringify(twoLoves));
+  const poorBond = await post('/api/eco/bondgift', { auth: auth2, username: u3, type: 'brother' });
+  ok('a relationship gift you cannot afford is refused', poorBond.error === 'not_enough_coins', JSON.stringify(poorBond));
+  const prices0 = (await post('/api/admin/overview', { auth: adminA })).bondPrices;
+  ok('the relationship prices ship as he set them', prices0.love === 100000 && prices0.friend === 80000 && prices0.brother === 80000, JSON.stringify(prices0));
+  const prices1 = await post('/api/admin/bondprices', { auth: adminA, love: 120000, friend: 90000, brother: 70000 });
+  ok('the owner can change the relationship prices', prices1.ok === true && prices1.bondPrices.love === 120000 && prices1.bondPrices.brother === 70000, JSON.stringify(prices1.bondPrices));
+  const pricesBack = await post('/api/admin/bondprices', { auth: adminA, love: 100000, friend: 80000, brother: 80000 });
+  ok('and put them back', pricesBack.bondPrices.love === 100000, JSON.stringify(pricesBack.bondPrices));
+  // the rare sender multiplier
+  const gm0 = (await post('/api/admin/overview', { auth: adminA })).gifts;
+  ok('the gift multiplier is rare by default and offers 5x and 10x', gm0.chance === 5 && gm0.mults.join(',') === '5,10', JSON.stringify(gm0));
+  const gSet = await post('/api/admin/giftmult', { auth: adminA, chance: 100, mults: '5' });
+  ok('the owner can set the chance and the multipliers', gSet.ok === true && gSet.gifts.chance === 100 && gSet.gifts.mults.join(',') === '5', JSON.stringify(gSet.gifts));
+  const beforeJp = (await post('/api/eco/me', { auth })).me.coins;
+  const jp = await post('/api/eco/giftuser', { auth, username: u3, gift: 'g100', qty: 1 });
+  const afterJp = (await post('/api/eco/me', { auth })).me.coins;
+  ok('a multiplier hit pays the sender a multiple of the gift value', jp.ok === true && jp.jackpot === 500 && jp.mult === 5, JSON.stringify({ jackpot: jp.jackpot, mult: jp.mult }));
+  ok('and the sender is up by the jackpot minus the gift', afterJp === beforeJp - 100 + 500, beforeJp + ' -> ' + afterJp);
+  const gBack = await post('/api/admin/giftmult', { auth: adminA, chance: 0, mults: '5,10' });
+  const noJp = await post('/api/eco/giftuser', { auth, username: u3, gift: 'g100', qty: 1 });
+  ok('at a 0% chance no multiplier ever triggers', noJp.ok === true && !noJp.jackpot, JSON.stringify({ jackpot: noJp.jackpot }));
+  await post('/api/admin/giftmult', { auth: adminA, chance: 5, mults: '5,10' });
   const cpPr = await post('/api/eco/cp', { auth, op: 'propose', username: u4 });
   const cpAc = await post('/api/eco/cp', { auth: a4, op: 'accept', username: uname });
   const cpMine = await post('/api/profile', { auth, username: uname });
@@ -276,7 +310,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   const blk = await post('/api/block', { auth, username: u3, on: true });
   ok('a user can be blocked', blk.ok === true && (blk.blocked || []).includes(u3.toLowerCase()), JSON.stringify(blk));
-  const giftBlocked = await post('/api/eco/giftuser', { auth: a3, username: uname, gift: 'rose' });
+  const giftBlocked = await post('/api/eco/giftuser', { auth: a3, username: uname, gift: 'g5' });
   ok('a blocked user cannot gift the blocker', giftBlocked.error === 'blocked', JSON.stringify(giftBlocked));
   const blockRoom = await post('/api/create', { auth, name: uname, type: 'tod', public: false });
   const blockedJoin = await post('/api/join', { code: blockRoom.code, auth: a3, name: u3 });
@@ -368,7 +402,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const adminB = (await post('/api/auth/test', { admin: true })).auth;
   await post('/api/friend', { auth, username: uname2 });
   await post('/api/friend', { auth: auth2, username: uname });
-  await post('/api/eco/giftuser', { auth: auth2, username: uname, gift: 'rose' });
+  await post('/api/eco/giftuser', { auth: auth2, username: uname, gift: 'g5' });
   const delRes = await post('/api/admin/deluser', { auth: adminB, username: uname2 });
   ok('admin can delete an account', delRes.ok === true, JSON.stringify(delRes));
   const meAfterDel = await post('/api/me', { auth });
@@ -484,7 +518,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('coins can never be turned back into money', coinOut.error === 'coin_buyback_disabled', JSON.stringify(coinOut));
     const gfN = 'gfy' + r3, gfA = (await post('/api/register', { username: gfN, password: 'pass1234' })).auth;
     await post('/api/admin/grant', { auth: adm, username: gfN, coins: 5000 });
-    await post('/api/eco/giftuser', { auth: gfA, username: plN, gift: 'castle', qty: 1 }); // 2,000 coins of gifts
+    await post('/api/eco/giftuser', { auth: gfA, username: plN, gift: 'g2000', qty: 1 }); // 2,000 coins of gifts
     const yMe0 = (await post('/api/eco/me', { auth: plA })).me;
     ok('gifts arrive as yakut', yMe0.yakut === 2000, JSON.stringify({ yakut: yMe0.yakut, coins: yMe0.coins }));
     const yb = await post('/api/eco/yakutback', { auth: agA, username: plN, yakut: 2000 });
@@ -503,7 +537,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('the owner can set the margin', m20.ok === true && m20.rates.buybackMarginPct === 20, JSON.stringify(m20.rates));
     const perRate = await post('/api/admin/yakutrate', { auth: adm, perMAD: 1000 });
     ok('the owner can set how much yakut 1 MAD buys', perRate.ok === true && perRate.rates.yakutPerMAD === 1000, JSON.stringify(perRate.rates));
-    await post('/api/eco/giftuser', { auth: gfA, username: plN, gift: 'cake', qty: 10 }); // 1,000 more yakut
+    await post('/api/eco/giftuser', { auth: gfA, username: plN, gift: 'g100', qty: 10 }); // 1,000 more yakut
     const yb2 = await post('/api/eco/yakutback', { auth: agA, username: plN, yakut: 1000 });
     ok('at 1,000 yakut per MAD and a 20% margin he pays 0.8 MAD', yb2.ok === true && yb2.yakutback.grossMAD === 1 && yb2.yakutback.payoutMAD === 0.8 && yb2.yakutback.cutMAD === 0.2, JSON.stringify(yb2.yakutback));
     await post('/api/admin/margin', { auth: adm, margin: 10 });
@@ -578,7 +612,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const me0 = (await post('/api/eco/me', { auth: yA })).me;
     ok('a new account starts with no yakut', me0.yakut === 0, JSON.stringify(me0.yakut));
     const iss0 = (await post('/api/admin/overview', { auth: adm })).supply.issued;
-    const g = await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'cake', qty: 1 }); // 100 coins
+    const g = await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'g100', qty: 1 }); // 100 coins
     ok('a gift is accepted', g.ok === true, JSON.stringify(g));
     const me1 = (await post('/api/eco/me', { auth: yA })).me;
     ok('the receiver gets the full value in yakut, not in coins', me1.yakut === 100 && me1.coins === 500, JSON.stringify({ yakut: me1.yakut, coins: me1.coins }));
@@ -603,12 +637,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('an impossible rate is refused', badRate2.error === 'bad_rate', JSON.stringify(badRate2));
     const rate40 = await post('/api/admin/yakutrate', { auth: adm, pct: 40 });
     ok('the owner can change the rate', rate40.ok === true && rate40.rates.yakutToCoinsPct === 40, JSON.stringify(rate40.rates));
-    await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'cake', qty: 1 });
+    await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'g100', qty: 1 });
     const c2 = await post('/api/eco/yakut', { auth: yA, amount: 100 });
     ok('at 40% the same 100 yakut becomes 40 coins to the player and 60 to the owner', c2.ok === true && c2.coins === 40 && c2.toOwner === 60, JSON.stringify(c2));
     const share = await post('/api/admin/yakutshare', { auth: adm, mode: 'destroy' });
     ok('the owner can switch the other half to being destroyed', share.ok === true && share.rates.yakutRestTo === 'destroy', JSON.stringify(share.rates));
-    await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'cake', qty: 1 });
+    await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'g100', qty: 1 });
     const c3 = await post('/api/eco/yakut', { auth: yA, amount: 100 });
     ok('in destroy mode the rest is destroyed instead of going to the owner', c3.ok === true && c3.coins === 40 && c3.toOwner === 0 && c3.burned === 60, JSON.stringify({coins:c3.coins,toOwner:c3.toOwner,burned:c3.burned}));
     const shareBack = await post('/api/admin/yakutshare', { auth: adm, mode: 'owner' });

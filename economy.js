@@ -1,10 +1,9 @@
 // Economy, levels, VIP, medals, shop, tasks, CP. All virtual, no real money.
-const GIFTS = [
-  { id: 'rose', name: 'Rose', emoji: '🌹', cost: 10 }, { id: 'heart', name: 'Heart', emoji: '💖', cost: 50 },
-  { id: 'cake', name: 'Cake', emoji: '🎂', cost: 100 }, { id: 'car', name: 'Sports car', emoji: '🏎️', cost: 500 },
-  { id: 'ring', name: 'Ring', emoji: '💍', cost: 1000 }, { id: 'castle', name: 'Castle', emoji: '🏰', cost: 2000 },
-  { id: 'rocket', name: 'Rocket', emoji: '🚀', cost: 5000 }, { id: 'lion', name: 'Golden lion', emoji: '🦁', cost: 10000 }
-];
+// Gift tiers: a 1-2-5 ladder from 5 coins to 100,000. Every gift delivers its stated value,
+// and a gift can rarely pay the sender a multiplier of its value on top (see the server).
+const TIERS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
+const GIFT_EMOJI = { 5: '🌹', 10: '🧁', 20: '💐', 50: '💖', 100: '🎂', 200: '🎈', 500: '🏎️', 1000: '💍', 2000: '🏰', 5000: '🚀', 10000: '🦁', 20000: '👑', 50000: '💎', 100000: '🏆' };
+const GIFTS = TIERS.map(v => ({ id: 'g' + v, name: v >= 1000 ? (v / 1000) + 'k' : String(v), emoji: GIFT_EMOJI[v], cost: v }));
 const SHOP = [
   { id: 'theme_classic', type: 'theme', name: 'Classic', cost: 0, data: { colors: ['#e53935', '#43a047', '#fbc02d', '#1e88e5'], bg: '#1b1233' } },
   { id: 'theme_ocean', type: 'theme', name: 'Ocean', cost: 300, data: { colors: ['#ff7043', '#26a69a', '#ffd54f', '#039be5'], bg: '#08304a' } },
@@ -67,4 +66,4 @@ function me(u) {
     tasks: TASKS.map(t => ({ id: t.id, need: t.need, reward: t.reward, have: Math.min(u.tasks[t.key], t.need), claimed: u.tasks.claimed.includes(t.id) })),
     theme: (SHOP.find(s => s.id === u.eq.theme) || SHOP[0]).data };
 }
-module.exports = { fix, GIFTS, SHOP, VIP, PACKS, TASKS, MEDALS, FILTER, day, lvlOf, ensure, vipLvl, medals, addXp, publicInfo, me };
+module.exports = { fix, GIFTS, TIERS, SHOP, VIP, PACKS, TASKS, MEDALS, FILTER, day, lvlOf, ensure, vipLvl, medals, addXp, publicInfo, me };

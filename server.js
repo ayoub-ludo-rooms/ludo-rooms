@@ -272,6 +272,19 @@ function checkPrizes(periodKey) {
   (db.prizeAwards = db.prizeAwards || []).push(e); save(); return [e];
 }
 const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 50); // % of a yakut conversion that comes back as coins
+// Relationships are made by sending their dedicated gift: the price is the owner's, and the
+// relationship exists the moment the gift is sent. No request and no acceptance.
+const BOND_DEFAULT = { love: 100000, friend: 80000, brother: 80000 };
+const bondPrices = () => Object.assign({}, BOND_DEFAULT, db.bondPrices || {});
+const bondPrice = t => Math.max(0, Math.floor(+(bondPrices()[t] || 0)));
+// A gift can rarely pay the sender a multiple of its value. The owner sets the chance and the multipliers.
+const giftChance = () => (typeof db.giftChance === 'number' ? db.giftChance : 5);
+const giftMults = () => (Array.isArray(db.giftMults) && db.giftMults.length ? db.giftMults : [5, 10]);
+function rollJackpot(cost) {
+  const c = giftChance(); if (!(c > 0) || Math.random() * 100 >= c) return null;
+  const list = giftMults(), mult = list[Math.floor(Math.random() * list.length)];
+  return { mult, coins: Math.floor(cost) * mult };
+}
 const yakutRestTo = () => (db.yakutRestTo === 'destroy' ? 'destroy' : 'owner'); // what happens to the part of a conversion the user does not get
 const ownerUser = () => ADMINS.map(a => db.users[a]).find(Boolean) || null;
 const yakutPerMAD = () => (typeof db.yakutPerMAD === 'number' ? db.yakutPerMAD : RATE.sell); // yakut per 1 MAD when an agent buys yakut from a player
@@ -287,7 +300,7 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
@@ -312,6 +325,16 @@ function ecoApi(url, b, res) {
       const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
+    }
+    if (A === 'bondprices') { // what each relationship gift costs
+      const next = Object.assign({}, bondPrices());
+      for (const k of ['love', 'friend', 'brother']) if (b[k] !== undefined) { const n = Math.floor(+b[k]); if (!(n >= 0) || n > 1e9) return bad('bad_price'); next[k] = n; }
+      db.bondPrices = next; save(); return send(res, 200, { ok: true, bondPrices: bondPrices() });
+    }
+    if (A === 'giftmult') { // how rare the sender multiplier is, and which multipliers exist
+      if (b.chance !== undefined) { const c = +b.chance; if (!(c >= 0) || c > 100) return bad('bad_chance'); db.giftChance = c; }
+      if (b.mults !== undefined) { const list = String(b.mults).split(/[^0-9]+/).map(Number).filter(n => n >= 2 && n <= 100).slice(0, 4); if (!list.length) return bad('bad_mults'); db.giftMults = list; }
+      save(); return send(res, 200, { ok: true, gifts: { chance: giftChance(), mults: giftMults() } });
     }
     if (A === 'yakutshare') { // destroy the rest of a conversion, or keep it for himself
       const m = String(b.mode || ''); if (m !== 'owner' && m !== 'destroy') return bad('bad_mode');
@@ -375,9 +398,32 @@ function ecoApi(url, b, res) {
     if (it && !u.inv.includes(it.id)) return bad('not_owned'); u.eq[type] = it ? it.id : null; if (type === 'theme' && !it) u.eq.theme = 'theme_classic'; return ok(); }
   if (A === 'vip') { const t = E.VIP.find(x => x.lvl === b.lvl); if (!t) return bad('no_tier'); if (t.lvl < E.vipLvl(u)) return bad('lower_than_current'); if (u.coins < t.cost) return bad('not_enough_coins');
     u.coins -= t.cost; u.wealth += t.cost; u.vip = { lvl: t.lvl, until: Math.max(Date.now(), u.vip.until || 0) + 30 * 864e5 }; u.stats.vipBought++; return ok(); }
+  if (A === 'bondgift') { // the relationship gift: sending it creates the relationship
+    const type = String(b.type || ''); const t = dbUser(b.username);
+    if (!BOND_DEFAULT[type]) return bad('bad_type');
+    if (!t || t === u) return bad('user_not_found');
+    if (blockedEither(t, u)) return bad('blocked');
+    E.ensure(t);
+    if (u.bonds.some(x => String(x.with).toLowerCase() === t.username.toLowerCase())) return bad('already_bonded');
+    if (u.bonds.length >= 6 || t.bonds.length >= 6) return bad('too_many_bonds');
+    if (type === 'love' && (u.bonds.some(x => x.type === 'love') || t.bonds.some(x => x.type === 'love'))) return bad('already_has_love_bond');
+    const price = bondPrice(type); if (!(price > 0)) return bad('bad_price');
+    if (u.coins < price) return bad('not_enough_coins');
+    u.coins -= price; u.wealth += price; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(price / 20)); burnCoins(price);
+    t.yakut += price; // the same gift path: the receiver gets the value in yakut
+    t.charm += Math.floor(price * 0.7); t.diamonds += Math.floor(price * 0.7);
+    const since = Date.now();
+    u.bonds.push({ with: t.username, type, since }); t.bonds.push({ with: u.username, type, since });
+    const jp = rollJackpot(price); let jackpot = 0, mult = 0;
+    if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; mult = jp.mult; }
+    (db.bondGifts = db.bondGifts || []).push({ at: since, from: u.username, to: t.username, type, price, jackpot });
+    E.medals(t); E.medals(u); save();
+    return ok({ ok: true, type, with: t.username, price, jackpot, mult, bonds: u.bonds });
+  }
   if (A === 'bond') {
     const TYPES = ['brother', 'friend', 'love']; const t = dbUser(b.username); const op = b.op;
-    if (op === 'propose') { if (!t || t === u) return bad('user_not_found'); if (blockedEither(t, u)) return bad('blocked'); E.ensure(t); if (!TYPES.includes(b.type)) return bad('bad_type');
+    if (op === 'propose') return bad('use_bond_gift');
+    if (op === 'propose_old') { if (!t || t === u) return bad('user_not_found'); if (blockedEither(t, u)) return bad('blocked'); E.ensure(t); if (!TYPES.includes(b.type)) return bad('bad_type');
       if (u.bonds.some(x => x.with === t.username)) return bad('already_bonded'); if (t.bondReq.some(x => x.from === u.username)) return bad('already_sent');
       if (u.bonds.length >= 6 || t.bonds.length >= 6) return bad('too_many_bonds'); if (b.type === 'love' && (u.bonds.some(x => x.type === 'love') || t.bonds.some(x => x.type === 'love'))) return bad('already_has_love_bond');
       t.bondReq.push({ from: u.username, type: b.type }); return ok(); }
@@ -411,8 +457,11 @@ function ecoApi(url, b, res) {
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
     t.yakut += cost; // the receiver gets the full value, in yakut, not in coins
     const dia = Math.floor(cost * 0.7);
-    t.charm += dia; t.diamonds += dia; E.medals(t); E.medals(u); E.fix(u); save();
-    return ok({ to: t.username, gift: g.id, diamonds: dia });
+    t.charm += dia; t.diamonds += dia; E.medals(t); E.medals(u); E.fix(u);
+    const jp = rollJackpot(cost); let jackpot = 0, mult = 0;
+    if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; mult = jp.mult; }
+    save();
+    return ok({ to: t.username, gift: g.id, diamonds: dia, jackpot, mult });
   }
   if (A === 'yakut') { // the holder turns yakut into coins; the owner's rate keeps the rest, which is destroyed
     const n = Math.floor(+b.amount); if (!(n >= 1)) return bad('bad_amount');
@@ -721,8 +770,9 @@ async function api(req, res, url) {
     const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
     const cost = g.cost * qty; if (u.coins < cost) return send(res, 400, { error: 'not_enough_coins' }); if (u.coins - (u.locked || 0) < cost) return send(res, 400, { error: 'stake_winnings_cannot_be_gifted' });
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
-    E.fix(u); if (ru) { E.ensure(ru); ru.yakut += cost; ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u); save();
-    const ev = { from: me.seat, to: to.seat, gift: g.id, emoji: g.emoji, qty, big: cost >= 1000 };
+    E.fix(u); if (ru) { E.ensure(ru); ru.yakut += cost; ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
+    const jp = rollJackpot(cost); let jackpot = 0, jmult = 0; if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; jmult = jp.mult; } save();
+    const ev = { from: me.seat, to: to.seat, gift: g.id, emoji: g.emoji, qty, big: cost >= 1000, jackpot, mult: jmult };
     emit(r, 'gift', ev);
     r.chat.push({ name: '🎁', seat: me.seat, text: me.name + ' → ' + to.name + ': ' + g.emoji + (sh ? ' ' + sh.name : ' x' + qty), at: Date.now(), sys: true });
     emit(r, 'coins', String(u.coins), me.token);
