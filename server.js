@@ -228,6 +228,7 @@ function agentSummary() {
 // mintTo, so nothing can slip past the ceiling. Moving coins between accounts (stakes,
 // winnings, gifts, sales) creates nothing and is not counted.
 const supply = () => (db.supply = db.supply || { cap: null, issued: 0 });
+function burnCoins(n) { n = Math.floor(n) || 0; if (n <= 0) return; const s = supply(); s.issued = Math.max(0, (s.issued || 0) - n); } // coins spent into nothing stop counting against the cap
 function mintLeft() { const s = supply(); return (s.cap === null || s.cap === undefined) ? Infinity : Math.max(0, s.cap - (s.issued || 0)); }
 function mintTo(u, n, field) { n = Math.floor(n) || 0; if (n <= 0) return true; if (!u) return false; const s = supply(); if ((s.issued || 0) + n > (s.cap === null || s.cap === undefined ? Infinity : s.cap)) return false; E.ensure(u); if (field === 'wallet') u.wallet += n; else u.coins += n; s.issued = (s.issued || 0) + n; return true; }
 // The owner's official coin economy. These are constants in the code: no agent, no user and
@@ -269,7 +270,8 @@ function checkPrizes(periodKey) {
   const e = { at: Date.now(), period: key, agent: a.username, coins: tier.coins, tierMAD: tier.mad, soldCoins: top[1], soldMAD: Math.round(mad * 100) / 100, wallet: a.wallet };
   (db.prizeAwards = db.prizeAwards || []).push(e); save(); return [e];
 }
-const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct() });
+const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 70); // % of a yakut conversion that comes back as coins
+const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct(), yakutToCoinsPct: yakutRate() });
 const mad2 = n => Math.round(n * 100) / 100;
 function supplyInfo() { const s = supply(), left = mintLeft(); return { cap: (s.cap === null || s.cap === undefined) ? null : s.cap, issued: s.issued || 0, remaining: left === Infinity ? null : left }; }
 function ecoApi(url, b, res) {
@@ -281,7 +283,7 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
@@ -306,6 +308,10 @@ function ecoApi(url, b, res) {
       const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
+    }
+    if (A === 'yakutrate') { // the only part of the yakut conversion the owner tunes
+      const p = Math.floor(+b.pct); if (!(p >= 1) || p > 100) return bad('bad_rate');
+      db.yakutRate = p; save(); return send(res, 200, { ok: true, rates: rateInfo() });
     }
     if (A === 'prizes') { // the owner edits every threshold and every amount
       const list = Array.isArray(b.tiers) ? b.tiers : null; if (!list || !list.length || list.length > 8) return bad('bad_prize');
@@ -348,7 +354,7 @@ function ecoApi(url, b, res) {
     }
     return bad('unknown');
   }
-  if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()) });
+  if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate() });
   if (A === 'daily') {
     if (u.lastDaily === E.day()) return bad('already_claimed');
     const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); u.streak = u.lastDaily === y ? u.streak + 1 : 1; u.lastDaily = E.day();
@@ -393,10 +399,21 @@ function ecoApi(url, b, res) {
     if (u.coins < cost) return bad('not_enough_coins');
     if (u.coins - (u.locked || 0) < cost) return bad('stake_winnings_cannot_be_gifted');
     E.ensure(t);
-    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20));
+    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
+    t.yakut += cost; // the receiver gets the full value, in yakut, not in coins
     const dia = Math.floor(cost * 0.7);
     t.charm += dia; t.diamonds += dia; E.medals(t); E.medals(u); E.fix(u); save();
     return ok({ to: t.username, gift: g.id, diamonds: dia });
+  }
+  if (A === 'yakut') { // the holder turns yakut into coins; the owner's rate keeps the rest, which is destroyed
+    const n = Math.floor(+b.amount); if (!(n >= 1)) return bad('bad_amount');
+    if ((u.yakut || 0) < n) return bad('not_enough_yakut');
+    const pct = yakutRate(), coins = Math.floor(n * pct / 100);
+    if (coins < 1) return bad('amount_too_small');
+    if (!mintTo(u, coins)) return bad('coin_cap_reached');
+    u.yakut -= n; const burned = n - coins;
+    (db.conversions = db.conversions || []).push({ at: Date.now(), user: u.username, yakut: n, coins, burned, pct });
+    save(); return ok({ yakut: u.yakut, coins, burned, pct, supply: supplyInfo() });
   }
   if (A === 'top') {
     const all = Object.values(db.users).filter(x => !x.banned);
@@ -689,8 +706,8 @@ async function api(req, res, url) {
     if (!g || !to || to.seat === me.seat || to.bot) return send(res, 400, { error: 'bad_target' });
     const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
     const cost = g.cost * qty; if (u.coins < cost) return send(res, 400, { error: 'not_enough_coins' }); if (u.coins - (u.locked || 0) < cost) return send(res, 400, { error: 'stake_winnings_cannot_be_gifted' });
-    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20));
-    E.fix(u); if (ru) { E.ensure(ru); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u); save();
+    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
+    E.fix(u); if (ru) { E.ensure(ru); ru.yakut += cost; ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u); save();
     const ev = { from: me.seat, to: to.seat, gift: g.id, emoji: g.emoji, qty, big: cost >= 1000 };
     emit(r, 'gift', ev);
     r.chat.push({ name: '🎁', seat: me.seat, text: me.name + ' → ' + to.name + ': ' + g.emoji + (sh ? ' ' + sh.name : ' x' + qty), at: Date.now(), sys: true });

@@ -556,6 +556,48 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('the other agent, who sold less, got nothing', !(ov.prizeAwards || []).some(x => x.agent === a2), JSON.stringify((ov.prizeAwards || []).map(x => x.agent)));
   }
 
+  {
+    // ---- yakut: gifts arrive as yakut, and only 70% of it turns back into coins ----
+    const adm = (await post('/api/auth/test', { admin: true })).auth;
+    const r5 = Math.floor(Math.random() * 1e6);
+    const gN = 'gft' + r5, yN = 'ykt' + r5;
+    const gA = (await post('/api/register', { username: gN, password: 'pass1234' })).auth;
+    const yA = (await post('/api/register', { username: yN, password: 'pass1234' })).auth;
+    const me0 = (await post('/api/eco/me', { auth: yA })).me;
+    ok('a new account starts with no yakut', me0.yakut === 0, JSON.stringify(me0.yakut));
+    const iss0 = (await post('/api/admin/overview', { auth: adm })).supply.issued;
+    const g = await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'cake', qty: 1 }); // 100 coins
+    ok('a gift is accepted', g.ok === true, JSON.stringify(g));
+    const me1 = (await post('/api/eco/me', { auth: yA })).me;
+    ok('the receiver gets the full value in yakut, not in coins', me1.yakut === 100 && me1.coins === 500, JSON.stringify({ yakut: me1.yakut, coins: me1.coins }));
+    const iss1 = (await post('/api/admin/overview', { auth: adm })).supply.issued;
+    ok('the coins the sender spent leave the supply count', iss1 === iss0 - 100, iss0 + ' -> ' + iss1);
+    const tooMuch = await post('/api/eco/yakut', { auth: yA, amount: 101 });
+    ok('converting more yakut than held is refused', tooMuch.error === 'not_enough_yakut', JSON.stringify(tooMuch));
+    const zero = await post('/api/eco/yakut', { auth: yA, amount: 0 });
+    ok('converting nothing is refused', zero.error === 'bad_amount', JSON.stringify(zero));
+    const c1 = await post('/api/eco/yakut', { auth: yA, amount: 100 });
+    ok('10,000 yakut would become 7,000 coins: at 70% the holder gets 70 back from 100', c1.ok === true && c1.coins === 70 && c1.burned === 30 && c1.yakut === 0, JSON.stringify(c1));
+    const me2 = (await post('/api/eco/me', { auth: yA })).me;
+    ok('the converted coins are in the wallet and the yakut is gone', me2.coins === 570 && me2.yakut === 0, JSON.stringify({ coins: me2.coins, yakut: me2.yakut }));
+    const iss2 = (await post('/api/admin/overview', { auth: adm })).supply.issued;
+    ok('the 30% destroyed never comes back as coins in the supply count', iss2 === iss1 + 70, iss1 + ' -> ' + iss2);
+    const badRate = await post('/api/admin/yakutrate', { auth: gA, pct: 50 });
+    ok('a player cannot set the conversion rate', badRate.error === 'not_admin', JSON.stringify(badRate));
+    const badRate2 = await post('/api/admin/yakutrate', { auth: adm, pct: 0 });
+    ok('an impossible rate is refused', badRate2.error === 'bad_rate', JSON.stringify(badRate2));
+    const rate50 = await post('/api/admin/yakutrate', { auth: adm, pct: 50 });
+    ok('the owner can change the rate', rate50.ok === true && rate50.rates.yakutToCoinsPct === 50, JSON.stringify(rate50.rates));
+    await post('/api/eco/giftuser', { auth: gA, username: yN, gift: 'cake', qty: 1 });
+    const c2 = await post('/api/eco/yakut', { auth: yA, amount: 100 });
+    ok('at 50% the same 100 yakut becomes 50 coins and 50 are destroyed', c2.ok === true && c2.coins === 50 && c2.burned === 50, JSON.stringify(c2));
+    await post('/api/admin/yakutrate', { auth: adm, pct: 70 });
+    const ov = await post('/api/admin/overview', { auth: adm });
+    ok('the owner sees yakut outstanding and every conversion', typeof ov.yakutOutstanding === 'number' && (ov.conversions || []).length >= 2, JSON.stringify({ outstanding: ov.yakutOutstanding, conversions: (ov.conversions || []).length }));
+    const meRoute = await post('/api/eco/me', { auth: yA });
+    ok('the app tells the player the current conversion rate', meRoute.yakutToCoinsPct === 70, JSON.stringify(meRoute.yakutToCoinsPct));
+  }
+
   await stopServer(srv);
   console.log((fails ? 'FAILED ' + fails : 'ALL PASS') + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's | storage: ' + (process.env.DATABASE_URL ? 'postgres' : 'file'));
   process.exit(fails ? 1 : 0);
