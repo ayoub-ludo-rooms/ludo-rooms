@@ -60,7 +60,7 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   <div class="small" style="margin-top:6px">أو سجّل بـ / Or sign up with</div><div class="row"><button class="sec" onclick="altAuth('email')">✉️ Email</button><button class="sec" onclick="altAuth('phone')">📱 Phone</button><button class="sec" onclick="altAuth('fb')">Facebook</button></div>
   <div class="row"><select id="av" style="flex:0 0 70px;border-radius:10px;font-size:20px"><option>🙂</option><option>😎</option><option>🦁</option><option>🐯</option><option>🦊</option><option>👑</option><option>🔥</option><option>🌙</option><option>⚡</option><option>🐉</option></select>
   <button id="login" class="sec">Login</button><button id="register" class="sec">Register</button></div></div>
- <div id="acct" style="display:none"><b id="me"></b> <span id="coinsbar" style="margin:0 8px"></span>
+ <div id="acct" style="display:none"><div id="onlinebar" style="display:none;background:#143d2a;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:14px"></div><b id="me"></b> <span id="coinsbar" style="margin:0 8px"></span>
   <div class="row" id="ecobtns" style="margin:8px 0"><button class="sec" onclick="act('view','tasks')">📅 Daily</button><button class="sec" onclick="act('view','shop')">🛍️ Shop</button><button class="sec" onclick="act('view','bag')">🎒 Bag</button><button class="sec" onclick="act('view','vip')">👑 VIP</button><button class="sec" onclick="act('view','medals')">🏅 Medals</button><button class="sec" onclick="act('view','cp')">💞 CP</button><button class="sec" onclick="act('view','bonds')">🤝 Bonds</button><button class="sec" onclick="act('view','coins')">🪙 Buy coins</button><button class="sec" onclick="act('view','profile')">👤 Profile</button><button class="sec" onclick="act('view','gifts')">🎁 Gifts</button><button class="sec" onclick="act('view','top')">🏆 Top</button><button class="sec" onclick="act('view','agents')">🤝 Agents</button><button class="sec" id="adminbtn" style="display:none" onclick="act('view','admin')">🛡️ Admin</button></div> <button id="logout" class="sec" style="float:left;padding:4px 10px">خروج</button>
   <div class="small" style="margin-top:8px">الأصدقاء / Friends</div><div id="friends"></div>
   <div class="row"><input id="fname" placeholder="username"><button id="addf" class="sec" style="flex:0 0 90px">+ Friend</button></div></div>
@@ -70,6 +70,7 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
  <div class="row" id="langrow" style="align-items:center;display:none"><span class="small" style="flex:0 0 auto">🌍 Languages</span><select id="langpair" style="border-radius:10px;padding:8px"><option value="0">العربية ↔ English</option><option value="1">العربية ↔ Français</option><option value="2">العربية ↔ Español</option><option value="3">العربية ↔ Türkçe</option></select></div>
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪑 Chairs / كراسي</span><select id="chairsel" style="border-radius:10px;padding:8px"><option>8</option><option>12</option><option>16</option><option>20</option></select></div>
  <label class="small"><input type="checkbox" id="pub" style="width:auto"> غرفة عامة / Public room</label>
+ <button id="quick" style="width:100%;background:#00c853">⚡ دخول سريع / Quick join</button>
  <button id="create" style="width:100%">إنشاء غرفة / Create room</button>
  <div class="small">الغرف العامة / Public rooms <a href="#" id="refresh" style="color:#b39ddb">↻</a></div><div id="pubrooms"></div>
  <div class="row"><input id="joincode" maxlength="5" placeholder="CODE" style="direction:ltr;text-transform:uppercase"><button id="join" class="sec">دخول / Join</button></div>
@@ -126,10 +127,15 @@ function cellOf(seat,i,p){if(p===-1){const b=BASEC[seat],o=OFF[i];return[b[0]+o[
  if(p<=50)return TRACK[(START[seat]+p)%52];return HOME[seat][p-51];}
 let S=null,code=null,token=null,es=null;
 let auth=localStorage.getItem('ludoAuth')||null;
-const api=(u,b)=>fetch('/api/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({code,token,auth},b||{}))}).then(r=>{if(r.status===401){location.reload();return {error:'gate_required'};}return r.json();}).catch(e=>{showErr('Network/server error ('+u+'): '+e);return {error:'network_error'};});
+// invite credit: ?ref=username on any link is remembered and sent with joins
+(function(){const q=new URLSearchParams(location.search).get('ref');if(q){localStorage.setItem('ludoRef',q);}window.LUDOREF=localStorage.getItem('ludoRef')||null;})();
+const api=(u,b)=>fetch('/api/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({code,token,auth,ref:window.LUDOREF||undefined},b||{}))}).then(r=>{if(r.status===401){location.reload();return {error:'gate_required'};}return r.json();}).catch(e=>{showErr('Network/server error ('+u+'): '+e);return {error:'network_error'};});
 async function acct(){if(!auth){$('guest').style.display='block';$('acct').style.display='none';return;}
  const r=await api('me');if(r.error){auth=null;localStorage.removeItem('ludoAuth');return acct();}
  $('guest').style.display='none';$('acct').style.display='block';$('me').textContent=r.avatar+' '+r.username;window.MEU=r.username;loadEco();
+ const on=r.friends.filter(f=>f.online);
+ $('onlinebar').style.display=on.length?'block':'none';
+ $('onlinebar').innerHTML=on.length?('🟢 '+on.length+' أونلاين: '+on.slice(0,4).map(f=>esc(f.username)+(f.room?' <button class="sec" style="padding:2px 8px;margin:0 2px" onclick="joinCode(\''+f.room+'\')">Join</button>':'')).join(' · ')):'';
  $('friends').innerHTML=r.friends.map(f=>`<div class="row" style="align-items:center"><span>${f.avatar} ${esc(f.username)} ${f.online?'🟢':'⚪'}</span>${f.room?`<button class="sec" onclick="joinCode('${f.room}')">Join</button>`:''}</div>`).join('')||'<div class="small">-</div>';}
 const TYPEMAP={ludo:'🎲 Ludo',dominoes:'🁣 Dominoes',tod:'💬 Truth or Dare',lang:'🌍 Language'};
 async function rooms(){const r=await api('rooms');$('pubrooms').innerHTML=(r.rooms||[]).map(x=>`<div class="row" style="align-items:center"><span>${TYPEMAP[x.type]||'🎲'} · ${esc(x.host||'')} 👥${x.players}${x.langs?' '+esc(x.langs[0])+'↔'+esc(x.langs[1]):''}${x.playing?' ▶':''}${x.stake?' 🪙'+x.stake:''}</span><button class="sec" onclick="joinCode('${x.code}')">Join</button></div>`).join('')||'<div class="small">-</div>';}
@@ -143,9 +149,10 @@ function startPoll(){if(pollT)return;const tick=async()=>{const r=await api('pol
 function enter(c,t){code=c;token=t;localStorage.setItem('ludo',JSON.stringify({code,token,name:$('name').value}));history.replaceState(null,'','#'+c);
  $('home').style.display='none';$('room').style.display='block';$('code').textContent=c;
  if(es)es.close();stopPoll();let got=false;if(!window.EventSource){startPoll();}else{es=new EventSource('/api/events/'+c+'?token='+t);}if(es){es.onmessage=e=>{got=true;S=JSON.parse(e.data);render();voiceSync();};setTimeout(()=>{if(!got){es.close();startPoll();}},3000);es.addEventListener('signal',e=>onSignal(JSON.parse(e.data)));es.addEventListener('gift',e=>giftFx(JSON.parse(e.data)));es.addEventListener('invite',e=>inviteFx(JSON.parse(e.data)));es.addEventListener('coins',e=>{if(ECO){ECO.me.coins=+e.data;updateWallet();}});}loadEco();}
+$('quick').onclick=async()=>{$('err').textContent='...';const r=await api('quick',{name:$('name').value||'Player',type:$('rtype').value});if(r.error){showErr('Quick join failed: '+r.error);return $('err').textContent=r.error;}$('err').textContent='';enter(r.code,r.token);};
 $('create').onclick=async()=>{$('err').textContent='...';const r=await api('create',{name:$('name').value||'Player',public:$('pub').checked,chairs:+$('chairsel').value,stake:+$('stake').value,type:$('rtype').value,pair:+$('langpair').value});if(r.error){showErr('Create room failed: '+r.error);return $('err').textContent=r.error;}$('err').textContent='';enter(r.code,r.token)};
 $('join').onclick=()=>joinCode($('joincode').value.toUpperCase().trim());
-$('copy').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(location.origin+'/#'+code);
+$('copy').onclick=()=>{const l=location.origin+'/?'+(window.MEU?'ref='+encodeURIComponent(window.MEU)+'&':'')+'#'+code;if(navigator.clipboard)navigator.clipboard.writeText(l);toast('🔗 '+l);};
 $('leave').onclick=async()=>{const lr=await api('leave');if(lr.error)return toast('⚠ '+lr.error);if(es)es.close();localStorage.removeItem('ludo');location.hash='';location.reload();};$('addbot').onclick=()=>api('addbot');$('takeseat').onclick=async()=>{const r=await api('takeseat');if(r.error)toast('⚠ '+r.error);};$('start').onclick=()=>api('start');$('roll').onclick=()=>api('roll');
 $('domdraw').onclick=()=>api('dom/draw');$('dompass').onclick=()=>api('dom/pass');
 $('cardbtn').onclick=()=>api('card',{});$('truthbtn').onclick=()=>api('card',{kind:'truth'});$('darebtn').onclick=()=>api('card',{kind:'dare'});

@@ -146,6 +146,20 @@ function endStake(r, w) {
   const pot = r.stake * gp(r).length, win = Math.floor(pot * (1 - FEE)); db.house = (db.house || 0) + (pot - win);
   const u = dbUser(w.user); if (u) { u.coins += win; u.locked = (u.locked || 0) + win; } r.log = w.name + ' won ' + win + ' 🪙'; r.status = 'finished'; r.dice = null; r.movable = []; awardGame(r); save();
 }
+// Invite credit: the first room a new account enters through someone's link pays the inviter once.
+function creditInvite(acct, ref) {
+  if (!acct || !ref) return;
+  const key = String(acct.username).toLowerCase();
+  const u = db.users[key];
+  if (!u || u.invitedBy) return;
+  const inv = dbUser(String(ref));
+  if (!inv || inv === u || inv.banned) return;
+  if (Date.now() - (u.created || 0) > 30 * 864e5) return; // only accounts that are still new
+  u.invitedBy = inv.username;
+  E.ensure(inv).coins += 100;
+  (db.invites = db.invites || []).push({ at: Date.now(), inviter: inv.username, invited: u.username });
+  save();
+}
 function addPlayer(r, name, bot, acct, spec) {
   if (!spec && gp(r).length >= 4) return null;
   if (spec && r.players.length >= (r.chairs || 8)) return null;
@@ -170,7 +184,7 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (!t && A !== 'dismiss') return bad('user_not_found');
     if (A === 'ban') { t.banned = !!b.on; if (b.on) for (const k of Object.keys(db.sessions)) if (db.sessions[k] === t.username.toLowerCase()) delete db.sessions[k]; save(); return send(res, 200, { ok: true }); }
     if (A === 'grant') { E.ensure(t); t.coins += Math.max(-1e6, Math.min(1e6, parseInt(b.coins) || 0)); save(); return send(res, 200, { ok: true, coins: t.coins }); }
@@ -387,6 +401,21 @@ async function api(req, res, url) {
     const f = db.users[String(b.username || '').toLowerCase()]; if (!f || f === u) return send(res, 404, { error: 'user_not_found' });
     if (b.remove) u.friends = u.friends.filter(x => x !== f.username); else if (!u.friends.includes(f.username)) u.friends.push(f.username);
     if (!b.remove && !f.friends.includes(u.username)) f.friends.push(u.username); save(); return send(res, 200, { ok: true }); }
+  if (url === '/api/quick') { // drop the player into the busiest public room, or open one for them
+    const acct = userOf(b.auth);
+    const wantType = ['ludo', 'dominoes', 'tod', 'lang'].includes(b.type) ? b.type : null;
+    const cand = [...rooms.values()].filter(r => r.public && r.status !== 'finished' && r.players.length < (r.chairs || 8) && (!wantType || r.type === wantType));
+    cand.sort((a, b2) => b2.players.length - a.players.length);
+    for (const r of cand) {
+      const p = addPlayer(r, b.name, false, acct);
+      if (p) { creditInvite(acct, b.ref); save(); broadcast(r); return send(res, 200, { code: r.code, token: p.token, joined: true }); }
+    }
+    const r = createRoom();
+    r.type = wantType || 'ludo'; r.public = true; r.chairs = 8;
+    const p = addPlayer(r, b.name, false, acct);
+    creditInvite(acct, b.ref); save(); broadcast(r);
+    return send(res, 200, { code: r.code, token: p.token, created: true });
+  }
   if (url === '/api/create') {
     const acct = userOf(b.auth);
     const TYPE = ['ludo', 'dominoes', 'tod', 'lang'].includes(b.type) ? b.type : 'ludo';
@@ -394,7 +423,7 @@ async function api(req, res, url) {
     const r = createRoom(); r.type = TYPE;
     if (TYPE === 'lang') { const PAIRS = [['العربية', 'English'], ['العربية', 'Français'], ['العربية', 'Español'], ['العربية', 'Türkçe']]; r.langs = PAIRS[Math.max(0, Math.min(3, parseInt(b.pair) || 0))]; }
     r.stake = stake; r.chairs = [8, 12, 16, 20].includes(+b.chairs) ? +b.chairs : 8; r.public = !!b.public;
-    const er = escrow(r, acct); if (er) { rooms.delete(r.code); return send(res, 400, { error: er }); } const p = addPlayer(r, b.name, false, acct); save(); return send(res, 200, { code: r.code, token: p.token }); }
+    const er = escrow(r, acct); if (er) { rooms.delete(r.code); return send(res, 400, { error: er }); } const p = addPlayer(r, b.name, false, acct); creditInvite(acct, b.ref); save(); return send(res, 200, { code: r.code, token: p.token }); }
   const r = rooms.get(String(b.code || url.split('/')[3] || '').toUpperCase());
   if (url === '/api/join') {
     if (!r) return send(res, 404, { error: 'room_not_found' });
@@ -403,7 +432,7 @@ async function api(req, res, url) {
     const acct = userOf(b.auth); let p;
     if (r.status === 'lobby' && gp(r).length < 4 && !(r.stake && gp(r).length >= 1 && false)) { const er = escrow(r, acct); if (er) { if (r.players.length >= 16) return send(res, 400, { error: er }); p = addPlayer(r, b.name, false, acct, true); } else p = addPlayer(r, b.name, false, acct); }
     else p = addPlayer(r, b.name, false, acct, true);
-    if (!p) return send(res, 400, { error: 'room_full' }); save();
+    if (!p) return send(res, 400, { error: 'room_full' }); creditInvite(acct, b.ref); save();
     broadcast(r); return send(res, 200, { code: r.code, token: p.token });
   }
   if (!r) return send(res, 404, { error: 'room_not_found' });

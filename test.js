@@ -217,6 +217,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const cpAfter = await post('/api/profile', { auth: a4, username: u4 });
   ok('CP can be broken and clears on the other side', cpBreak.ok === true && !cpAfter.cp, String(cpAfter.cp));
 
+  // ---- quick join and invite credit ----
+  const qj = await post('/api/quick', { auth, name: uname });
+  ok('quick join puts a player in a room', !!qj.code && !!qj.token, JSON.stringify({ joined: qj.joined, created: qj.created }));
+  const qjState = await post('/api/poll', { code: qj.code, token: qj.token });
+  ok('quick join room is usable', !!qjState.state && qjState.state.players.length > 0, qjState.state && qjState.state.players.length);
+  const qj2 = await post('/api/quick', { auth: auth2, name: uname2 });
+  ok('a second quick join lands in the same room', qj2.code === qj.code, qj2.code + ' vs ' + qj.code);
+  const inviter = 'inv' + Math.floor(Math.random() * 1e6);
+  const invited = 'new' + Math.floor(Math.random() * 1e6);
+  const aInv = (await post('/api/register', { username: inviter, password: 'secret123' })).auth;
+  const aNew = (await post('/api/register', { username: invited, password: 'secret123' })).auth;
+  const invBefore = (await post('/api/eco/me', { auth: aInv })).me.coins;
+  const invRoom = await post('/api/quick', { auth: aNew, name: invited, ref: inviter });
+  const invAfter = (await post('/api/eco/me', { auth: aInv })).me.coins;
+  ok('an invite through a link credits the inviter', invAfter === invBefore + 100, invBefore + ' -> ' + invAfter);
+  const invAgain = await post('/api/quick', { auth: aNew, name: invited, ref: inviter });
+  const invAfter2 = (await post('/api/eco/me', { auth: aInv })).me.coins;
+  ok('the same invite never pays twice', invAfter2 === invAfter, invAfter + ' -> ' + invAfter2);
+  const selfRef = await post('/api/quick', { auth: aNew, name: invited, ref: invited });
+  const invAfter3 = (await post('/api/eco/me', { auth: aNew })).me.coins;
+  ok('self referral pays nothing', invAfter3 === 500, String(invAfter3));
+
   // ---- leave a lobby room open, then restart the server ----
   const lobby = await post('/api/create', { auth, name: uname, stake: 0, public: true, chairs: 12 });
   const sit = await post('/api/sit', { code: lobby.code, token: lobby.token, i: 3 });
