@@ -511,7 +511,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
 
   {
-    // ---- agent prizes: top seller of the week and the month ----
+    // ---- the monthly agent prize: tiered on sales value, settled at the close of the month ----
     const adm = (await post('/api/auth/test', { admin: true })).auth;
     const r4 = Math.floor(Math.random() * 1e6);
     const a1 = 'pz1' + r4, a2 = 'pz2' + r4, pl = 'pzp' + r4;
@@ -522,37 +522,38 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await post('/api/eco/agentapply', { auth: a2A, contact: 'whatsapp 2' });
     await post('/api/admin/agent', { auth: adm, username: a2, approve: true });
     const pz0 = (await post('/api/admin/overview', { auth: adm })).prizes;
-    ok('the prize ships with the monthly defaults and no weekly one', !pz0.weekly && pz0.monthly.minSold === 1000000 && pz0.monthly.coins === 500000, JSON.stringify(pz0));
-    const pzSet = await post('/api/admin/prizes', { auth: adm, monthly: { minSold: 1000000000, coins: 500 } });
-    ok('the owner can edit the threshold and the prize', pzSet.ok === true && pzSet.prizes.monthly.minSold === 1000000000 && pzSet.prizes.monthly.coins === 500, JSON.stringify(pzSet.prizes));
-    const pzBad = await post('/api/admin/prizes', { auth: adm, monthly: { minSold: -5, coins: 10 } });
-    ok('an impossible prize is refused', pzBad.error === 'bad_prize', JSON.stringify(pzBad));
-    const notAdm = await post('/api/admin/prizes', { auth: a1A, monthly: { minSold: 1, coins: 1 } });
-    ok('an agent cannot set the prizes', notAdm.error === 'not_admin', JSON.stringify(notAdm));
+    const t0 = (pz0.tiers || []).map(t => t.mad + ':' + t.coins).join(',');
+    ok('the tiers ship with his numbers', t0 === '1000:50000,10000:750000,50000:4000000,100000:10000000', t0);
+    const pzSet = await post('/api/admin/prizes', { auth: adm, tiers: [{ mad: 1, coins: 100 }, { mad: 5, coins: 600 }, { mad: 20, coins: 3000 }] });
+    ok('the owner can edit every threshold and amount', pzSet.ok === true && pzSet.prizes.tiers.length === 3 && pzSet.prizes.tiers[2].coins === 3000, JSON.stringify(pzSet.prizes));
+    const pzBad = await post('/api/admin/prizes', { auth: adm, tiers: [{ mad: -5, coins: 10 }] });
+    ok('an impossible tier is refused', pzBad.error === 'bad_prize', JSON.stringify(pzBad));
+    const notAdm = await post('/api/admin/prizes', { auth: a1A, tiers: [{ mad: 1, coins: 1 }] });
+    ok('an agent cannot set the tiers', notAdm.error === 'not_admin', JSON.stringify(notAdm));
     const plA = (await post('/api/register', { username: pl, password: 'pass1234' })).auth;
-    await post('/api/admin/settle', { auth: adm, agent: a1, currency: 'MAD', amount: 10 });
+    await post('/api/admin/settle', { auth: adm, agent: a1, currency: 'MAD', amount: 40 });
     await post('/api/admin/settle', { auth: adm, agent: a2, currency: 'MAD', amount: 10 });
     const before = (await post('/api/eco/agents', { auth: a1A })).history.wallet;
-    const run0 = await post('/api/admin/prizesrun', { auth: adm });
-    ok('no prize while the threshold is out of reach', (run0.awarded || []).length === 0, JSON.stringify(run0.awarded));
-    await post('/api/admin/prizes', { auth: adm, monthly: { minSold: 1000, coins: 500 } });
-    await post('/api/eco/transfer', { auth: a1A, to: pl, coins: 2000 });
-    const run1 = await post('/api/admin/prizesrun', { auth: adm });
-    const ovA = await post('/api/admin/overview', { auth: adm });
-    const w = (ovA.prizeAwards || []).find(x => x.kind === 'monthly' && x.agent === a1);
-    ok('the moment the top seller passes the threshold the monthly prize lands in his wallet', w && w.coins === 500, JSON.stringify(ovA.prizeAwards));
-    const after = (await post('/api/eco/agents', { auth: a1A })).history.wallet;
-    ok('the prize coins are in the wallet', after === before - 2000 + 500, before + ' -> ' + after);
-    const run2 = await post('/api/admin/prizesrun', { auth: adm });
-    ok('a prize is paid once per period, not on every check', !(run2.awarded || []).some(x => x.kind === 'monthly'), JSON.stringify(run2.awarded));
-    const ov = await post('/api/admin/overview', { auth: adm });
-    ok('the owner sees the prize paid', (ov.prizeAwards || []).some(x => x.agent === a1 && x.kind === 'monthly'), JSON.stringify((ov.prizeAwards || []).length));
-    ok('a prize counts against the coin supply cap like any other mint', typeof ov.supply.issued === 'number' && ov.supply.issued > 0, JSON.stringify(ov.supply));
-    const capped = await post('/api/admin/cap', { auth: adm, cap: ov.supply.issued });
-    ok('the cap is accepted at exactly the issued amount', capped.ok === true && capped.supply.remaining === 0, JSON.stringify(capped.supply));
-    const a3A = (await post('/api/register', { username: 'pz3' + r4, password: 'pass1234' })).auth;
-    ok('with the cap reached nothing new can be minted, prizes included', !a3A, JSON.stringify({ a3A }));
+    const month = new Date().toISOString().slice(0, 7);
+    const ovCap = await post('/api/admin/overview', { auth: adm });
+    await post('/api/admin/cap', { auth: adm, cap: ovCap.supply.issued });
+    await post('/api/eco/transfer', { auth: a1A, to: pl, coins: 25000 });   // 25 MAD sold, the top seller
+    const capped = await post('/api/admin/prizesrun', { auth: adm, month });
+    ok('a prize that would break the supply cap is not paid', (capped.awarded || []).length === 0, JSON.stringify(capped.awarded));
     await post('/api/admin/cap', { auth: adm, cap: '' });
+    const run1 = await post('/api/admin/prizesrun', { auth: adm, month });
+    const w = (run1.awarded || [])[0];
+    ok('the top seller is paid the highest tier he reached, not the sum of tiers', w && w.agent === a1 && w.coins === 3000 && w.tierMAD === 20, JSON.stringify(run1.awarded));
+    ok('the prize records the month and the sales value in MAD', w && w.period === month && w.soldMAD === 25 && w.soldCoins === 25000, JSON.stringify(w));
+    const after = (await post('/api/eco/agents', { auth: a1A })).history.wallet;
+    ok('the prize coins are in the winning agent wallet', after === before - 25000 + 3000, before + ' -> ' + after);
+    const run2 = await post('/api/admin/prizesrun', { auth: adm, month });
+    ok('a month is settled once, never twice', (run2.awarded || []).length === 0, JSON.stringify(run2.awarded));
+    const quiet = await post('/api/admin/prizesrun', { auth: adm, month: '2020-01' });
+    ok('a month with no sales pays nothing', (quiet.awarded || []).length === 0, JSON.stringify(quiet.awarded));
+    const ov = await post('/api/admin/overview', { auth: adm });
+    ok('the owner sees the prize paid', (ov.prizeAwards || []).some(x => x.agent === a1 && x.period === month && x.coins === 3000), JSON.stringify((ov.prizeAwards || []).length));
+    ok('the other agent, who sold less, got nothing', !(ov.prizeAwards || []).some(x => x.agent === a2), JSON.stringify((ov.prizeAwards || []).map(x => x.agent)));
   }
 
   await stopServer(srv);

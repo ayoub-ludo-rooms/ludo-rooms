@@ -239,28 +239,35 @@ const marginPct = () => (typeof db.margin === 'number' ? db.margin : 10);
 // Agent prizes: the one automatic credit into an agent's wallet, and it is paid for selling,
 // not for settling. The owner sets both thresholds and both prize amounts in the panel; a
 // prize counts against the coin supply cap like every other mint. One award per period.
-const PRIZE_DEFAULTS = { monthly: { minSold: 1000000, coins: 500000 } };
-const prizeCfg = () => { const c = db.prizes || {}; return { monthly: Object.assign({}, PRIZE_DEFAULTS.monthly, c.monthly || {}) }; };
-function periodOf(kind, at) { const d = new Date(at || Date.now()); if (kind === 'monthly') return d.toISOString().slice(0, 7);
-  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return 'W' + t.toISOString().slice(0, 10); }
-function periodStart(kind) { const d = new Date(); if (kind === 'monthly') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.getTime(); }
-function checkPrizes() {
-  const cfg = prizeCfg(), out = [];
-  for (const kind of ['monthly']) {
-    const c = cfg[kind]; if (!(c.coins > 0) || !(c.minSold > 0)) continue;
-    const key = periodOf(kind);
-    if ((db.prizeAwards || []).some(a => a.kind === kind && a.period === key)) continue;
-    const since = periodStart(kind), sold = {};
-    for (const t of db.transfers || []) if ((t.at || 0) >= since) { const k = String(t.from).toLowerCase(); sold[k] = (sold[k] || 0) + (t.coins || 0); }
-    const top = Object.entries(sold).sort((a, b) => b[1] - a[1])[0];
-    if (!top || top[1] < c.minSold) continue;
-    const a = dbUser(top[0]); if (!a || !a.agent || a.agent.status !== 'approved') continue;
-    if (!mintTo(a, c.coins, 'wallet')) continue; // the cap still rules; it waits for room
-    const e = { at: Date.now(), kind, period: key, agent: a.username, coins: c.coins, soldCoins: top[1], wallet: a.wallet };
-    (db.prizeAwards = db.prizeAwards || []).push(e); out.push(e); save();
-  }
-  return out;
+// Agent prize: the one automatic credit into an agent wallet. It is settled once, at the close
+// of each calendar month, for the agent who sold the most that month, and it is tiered on his
+// monthly sales value in MAD (coins sold / 1,000). Only the highest tier he reached is paid, not
+// the sum of tiers. The owner edits every threshold and every amount in the panel, and a prize
+// mints through the same counter as everything else, so the supply cap still rules.
+const PRIZE_DEFAULTS = { tiers: [
+  { mad: 1000, coins: 50000 }, { mad: 10000, coins: 750000 }, { mad: 50000, coins: 4000000 }, { mad: 100000, coins: 10000000 }
+] };
+const prizeTiers = () => ((db.prizes && Array.isArray(db.prizes.tiers) && db.prizes.tiers.length) ? db.prizes.tiers : PRIZE_DEFAULTS.tiers).slice().sort((a, b) => a.mad - b.mad);
+const prizeCfg = () => ({ tiers: prizeTiers() });
+const monthKeyOf = d => d.toISOString().slice(0, 7);
+const monthStart = key => { const [y, m] = key.split('-').map(Number); return Date.UTC(y, m - 1, 1); };
+const nextMonthKey = key => { const [y, m] = key.split('-').map(Number); return monthKeyOf(new Date(Date.UTC(y, m, 1))); };
+const prevMonthKey = () => { const d = new Date(); return monthKeyOf(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1))); };
+function checkPrizes(periodKey) {
+  const key = periodKey || prevMonthKey();
+  if (!/^\d{4}-\d{2}$/.test(key)) return [];
+  if ((db.prizeAwards || []).some(a => a.period === key)) return []; // settled once per month, never twice
+  const start = monthStart(key), end = monthStart(nextMonthKey(key)), sold = {};
+  for (const t of db.transfers || []) { const at = t.at || 0; if (at >= start && at < end) { const k = String(t.from).toLowerCase(); sold[k] = (sold[k] || 0) + (t.coins || 0); } }
+  const top = Object.entries(sold).sort((a, b) => b[1] - a[1])[0];
+  if (!top) return [];
+  const a = dbUser(top[0]); if (!a || !a.agent || a.agent.status !== 'approved') return [];
+  const mad = top[1] / RATE.buy;
+  const tier = prizeTiers().filter(t => t.mad > 0 && mad >= t.mad && t.coins > 0).pop();
+  if (!tier) return []; // below the lowest tier: no prize
+  if (!mintTo(a, tier.coins, 'wallet')) return []; // the cap rules; it can be settled again once there is room
+  const e = { at: Date.now(), period: key, agent: a.username, coins: tier.coins, tierMAD: tier.mad, soldCoins: top[1], soldMAD: Math.round(mad * 100) / 100, wallet: a.wallet };
+  (db.prizeAwards = db.prizeAwards || []).push(e); save(); return [e];
 }
 const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct() });
 const mad2 = n => Math.round(n * 100) / 100;
@@ -300,15 +307,15 @@ function ecoApi(url, b, res) {
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
     }
-    if (A === 'prizes') { // the owner sets both thresholds and both prize amounts
-      const c = prizeCfg(), next = { monthly: Object.assign({}, c.monthly) };
-      for (const kind of ['monthly']) { const src = b[kind]; if (!src) continue;
-        const minSold = Math.floor(+(src.minSold)), coins = Math.floor(+(src.coins));
-        if (!(minSold >= 0) || minSold > 1e12 || !(coins >= 0) || coins > 1e9) return bad('bad_prize');
-        next[kind] = { minSold, coins }; }
-      db.prizes = next; save(); return send(res, 200, { ok: true, prizes: prizeCfg() });
+    if (A === 'prizes') { // the owner edits every threshold and every amount
+      const list = Array.isArray(b.tiers) ? b.tiers : null; if (!list || !list.length || list.length > 8) return bad('bad_prize');
+      const tiers = [];
+      for (const t of list) { const mad = Math.round((+t.mad) * 100) / 100, coins = Math.floor(+t.coins);
+        if (!(mad > 0) || mad > 1e9 || !(coins >= 0) || coins > 1e9) return bad('bad_prize');
+        tiers.push({ mad, coins }); }
+      db.prizes = { tiers }; save(); return send(res, 200, { ok: true, prizes: prizeCfg() });
     }
-    if (A === 'prizesrun') return send(res, 200, { ok: true, awarded: checkPrizes(), prizes: prizeCfg(), awards: (db.prizeAwards || []).slice(-20) });
+    if (A === 'prizesrun') return send(res, 200, { ok: true, awarded: checkPrizes(b.month ? String(b.month) : undefined), prizes: prizeCfg(), awards: (db.prizeAwards || []).slice(-20) });
     if (A === 'margin') { // the only part of the economy the owner tunes: his share of a buy-back
       const m = Math.round((+b.margin) * 10) / 10; if (!(m >= 0) || m > 50) return bad('bad_margin');
       db.margin = m; save(); return send(res, 200, { ok: true, rates: rateInfo() });
@@ -414,7 +421,7 @@ function ecoApi(url, b, res) {
     if ((u.wallet || 0) < n) return bad('not_enough_wallet_coins');
     E.ensure(t); u.wallet -= n; t.coins += n; E.fix(u);
     (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n, officialMAD: mad2(n / RATE.buy), walletAfter: u.wallet, by: 'agent' });
-    save(); checkPrizes(); return ok();
+    save(); return ok();
   }
   if (A === 'sellback') { // agent buys coins back from a player: official sell rate, minus the owner-set margin
     const t = dbUser(b.username || b.from), n = Math.floor(+b.coins); const isAgent = x => x.agent && x.agent.status === 'approved';
@@ -801,7 +808,7 @@ const server = http.createServer(async (req, res) => {
   const PUBDIR = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname; const rel = url === '/' ? 'index.html' : url.replace(/\.\./g, ''); if (PUBDIR === __dirname && !['index.html', '/manifest.webmanifest', '/icon.svg', '/sw.js'].includes(rel)) { res.writeHead(404); return res.end('not found'); } const f = path.join(PUBDIR, rel);
   fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); res.end(d); });
 });
-setInterval(() => { try { checkPrizes(); } catch (e) { console.error('prize check failed', e.message); } }, 60000);
+setInterval(() => { try { checkPrizes(); } catch (e) { console.error('prize check failed', e.message); } }, 3600000);
 setInterval(() => { for (const [k, r] of rooms) if (Date.now() - r.last > 6 * 3600e3 && r.clients.size === 0) { if (r.status === 'lobby') r.players.forEach(p => refund(r, p)); rooms.delete(k); save(); } }, 600e3);
 async function boot() {
   let backend = 'file';
@@ -812,6 +819,7 @@ async function boot() {
     // First boot after the supply cap shipped: start the counter from the coins that already exist,
     // so the owner's "issued" figure is true from day one instead of starting at zero.
     if (!db.supply) db.supply = { cap: null, issued: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0) };
+    try { checkPrizes(); } catch (e) { console.error('prize check failed', e.message); } // settle a month that closed while the server was down
     for (const d of snap.rooms) { try { const r = reviveRoom(d); rooms.set(r.code, r); } catch (e) { console.error('room restore failed', e.message); } }
     // A game in progress gets a grace window: everyone is treated as present for one turn,
     // and the bots keep the game moving if nobody comes back.
