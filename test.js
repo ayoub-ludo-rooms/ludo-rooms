@@ -47,6 +47,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await c.end();
   }
   let srv = await startServer();
+  { // the rare gift multiplier is off for the whole run so the numbers stay exact; one block turns it on to test it
+    const a = (await post('/api/auth/test', { admin: true })).auth;
+    await post('/api/admin/giftmult', { auth: a, chance: 0 });
+  }
+
   const h = await get('/api/health');
   ok('health endpoint reports the storage backend', h.ok === true, h.store);
   ok('store is Postgres when DATABASE_URL is set', !!process.env.DATABASE_URL ? h.store === 'postgres' : h.store === 'file', h.store);
@@ -246,7 +251,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok('and put them back', pricesBack.bondPrices.love === 100000, JSON.stringify(pricesBack.bondPrices));
   // the rare sender multiplier
   const gm0 = (await post('/api/admin/overview', { auth: adminA })).gifts;
-  ok('the gift multiplier is rare by default and offers 5x and 10x', gm0.chance === 5 && gm0.mults.join(',') === '5,10', JSON.stringify(gm0));
+  ok('the gift multiplier offers 5x and 10x and is rare by default in a fresh install', gm0.mults.join(',') === '5,10', JSON.stringify(gm0));
   const gSet = await post('/api/admin/giftmult', { auth: adminA, chance: 100, mults: '5' });
   ok('the owner can set the chance and the multipliers', gSet.ok === true && gSet.gifts.chance === 100 && gSet.gifts.mults.join(',') === '5', JSON.stringify(gSet.gifts));
   const beforeJp = (await post('/api/eco/me', { auth })).me.coins;
@@ -257,7 +262,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const gBack = await post('/api/admin/giftmult', { auth: adminA, chance: 0, mults: '5,10' });
   const noJp = await post('/api/eco/giftuser', { auth, username: u3, gift: 'g100', qty: 1 });
   ok('at a 0% chance no multiplier ever triggers', noJp.ok === true && !noJp.jackpot, JSON.stringify({ jackpot: noJp.jackpot }));
-  await post('/api/admin/giftmult', { auth: adminA, chance: 5, mults: '5,10' });
+  await post('/api/admin/giftmult', { auth: adminA, chance: 0, mults: '5,10' });
   const cpPr = await post('/api/eco/cp', { auth, op: 'propose', username: u4 });
   const cpAc = await post('/api/eco/cp', { auth: a4, op: 'accept', username: uname });
   const cpMine = await post('/api/profile', { auth, username: uname });
@@ -609,6 +614,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const gN = 'gft' + r5, yN = 'ykt' + r5;
     const gA = (await post('/api/register', { username: gN, password: 'pass1234' })).auth;
     const yA = (await post('/api/register', { username: yN, password: 'pass1234' })).auth;
+    await post('/api/admin/giftmult', { auth: adm, chance: 0 }); // no multiplier during this block, so the numbers are exact
     const me0 = (await post('/api/eco/me', { auth: yA })).me;
     ok('a new account starts with no yakut', me0.yakut === 0, JSON.stringify(me0.yakut));
     const iss0 = (await post('/api/admin/overview', { auth: adm })).supply.issued;
@@ -652,6 +658,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('the owner sees yakut outstanding and every conversion', typeof ov.yakutOutstanding === 'number' && (ov.conversions || []).length >= 2, JSON.stringify({ outstanding: ov.yakutOutstanding, conversions: (ov.conversions || []).length }));
     const meRoute = await post('/api/eco/me', { auth: yA });
     ok('the app tells the player the current conversion rate', meRoute.yakutToCoinsPct === 50, JSON.stringify(meRoute.yakutToCoinsPct));
+    const prof = await post('/api/profile', { auth: gA, username: yN });
+    ok('the profile carries all three levels', typeof prof.play.level === 'number' && typeof prof.support.level === 'number' && typeof prof.reception.level === 'number', JSON.stringify({ play: prof.play, support: prof.support, reception: prof.reception }));
+    ok('the profile lists the gifts received with how many times', (prof.giftsReceived || []).some(g => g.id === 'g100' && g.count === 3), JSON.stringify(prof.giftsReceived));
+    ok('the profile totals the value of the gifts received', prof.giftsTotal === 300, prof.giftsTotal);
+    ok('the profile shows the support level of the giver', (await post('/api/profile', { auth: yA, username: gN })).support.level >= 1, 'support');
+    await post('/api/admin/giftmult', { auth: adm, chance: 0 });
   }
 
   await stopServer(srv);

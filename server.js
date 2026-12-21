@@ -277,6 +277,11 @@ const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 50); 
 const BOND_DEFAULT = { love: 100000, friend: 80000, brother: 80000 };
 const bondPrices = () => Object.assign({}, BOND_DEFAULT, db.bondPrices || {});
 const bondPrice = t => Math.max(0, Math.floor(+(bondPrices()[t] || 0)));
+// What a person received, gift by gift, and how much he has spent gifting: the profile card reads both.
+function noteGift(to, from, id, cost) {
+  if (to) { to.giftsRecv = to.giftsRecv || {}; to.giftsRecv[id] = (to.giftsRecv[id] || 0) + 1; to.giftValue = (to.giftValue || 0) + cost; }
+  if (from) from.giftSpent = (from.giftSpent || 0) + cost;
+}
 // A gift can rarely pay the sender a multiple of its value. The owner sets the chance and the multipliers.
 const giftChance = () => (typeof db.giftChance === 'number' ? db.giftChance : 5);
 const giftMults = () => (Array.isArray(db.giftMults) && db.giftMults.length ? db.giftMults : [5, 10]);
@@ -386,7 +391,7 @@ function ecoApi(url, b, res) {
     }
     return bad('unknown');
   }
-  if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate() });
+  if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate(), bondPrices: bondPrices() });
   if (A === 'daily') {
     if (u.lastDaily === E.day()) return bad('already_claimed');
     const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); u.streak = u.lastDaily === y ? u.streak + 1 : 1; u.lastDaily = E.day();
@@ -411,6 +416,7 @@ function ecoApi(url, b, res) {
     if (u.coins < price) return bad('not_enough_coins');
     u.coins -= price; u.wealth += price; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(price / 20)); burnCoins(price);
     t.yakut += price; // the same gift path: the receiver gets the value in yakut
+    noteGift(t, u, 'bond_' + type, price);
     t.charm += Math.floor(price * 0.7); t.diamonds += Math.floor(price * 0.7);
     const since = Date.now();
     u.bonds.push({ with: t.username, type, since }); t.bonds.push({ with: u.username, type, since });
@@ -456,6 +462,7 @@ function ecoApi(url, b, res) {
     E.ensure(t);
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
     t.yakut += cost; // the receiver gets the full value, in yakut, not in coins
+    noteGift(t, u, g.id, cost);
     const dia = Math.floor(cost * 0.7);
     t.charm += dia; t.diamonds += dia; E.medals(t); E.medals(u); E.fix(u);
     const jp = rollJackpot(cost); let jackpot = 0, mult = 0;
@@ -685,6 +692,14 @@ async function api(req, res, url) {
       medals, bonds: (t.bonds || []).map(x => ({ with: x.with, type: x.type })), cp: t.cp || null,
       frame: E.publicInfo(t).frame, bubble: E.publicInfo(t).bubble, vipColor: E.publicInfo(t).vipColor, theme: (E.SHOP.find(x => x.id === t.eq.theme) || E.SHOP[0]).data,
       agent: !!(t.agent && t.agent.status === 'approved'),
+      support: { level: E.lvlOf(t.giftSpent || 0, 5000), spent: t.giftSpent || 0 },
+      reception: { level: E.lvlOf(t.giftValue || 0, 5000), value: t.giftValue || 0 },
+      play: { level: E.lvlOf(t.xp || 0, 50) },
+      giftsReceived: Object.entries(t.giftsRecv || {}).map(([id, count]) => {
+        const g = E.GIFTS.find(x => x.id === id), b = String(id).startsWith('bond_') ? String(id).slice(5) : null;
+        return { id, count, name: g ? g.name : (b ? (b === 'love' ? 'Love' : b === 'friend' ? 'Friendship' : 'Brotherhood') : id), emoji: g ? g.emoji : (b === 'love' ? '💗' : b === 'friend' ? '⭐' : '🤝'), cost: g ? g.cost : (b ? bondPrice(b) : 0) };
+      }).sort((a, b) => b.count * b.cost - a.count * a.cost),
+      giftsTotal: Object.entries(t.giftsRecv || {}).reduce((n, [id, c]) => n + c * ((E.GIFTS.find(x => x.id === id) || {}).cost || (String(id).startsWith('bond_') ? bondPrice(String(id).slice(5)) : 0)), 0),
       isFriend: !!(meU && (meU.friends || []).some(f => f.toLowerCase() === t.username.toLowerCase())),
       blocked: !!(meU && (meU.blocked || []).includes(t.username.toLowerCase())),
       me: !!(meU && meU.username.toLowerCase() === t.username.toLowerCase())
@@ -770,7 +785,7 @@ async function api(req, res, url) {
     const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
     const cost = g.cost * qty; if (u.coins < cost) return send(res, 400, { error: 'not_enough_coins' }); if (u.coins - (u.locked || 0) < cost) return send(res, 400, { error: 'stake_winnings_cannot_be_gifted' });
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
-    E.fix(u); if (ru) { E.ensure(ru); ru.yakut += cost; ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
+    E.fix(u); if (ru) { E.ensure(ru); ru.yakut += cost; noteGift(ru, u, g.id, cost); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
     const jp = rollJackpot(cost); let jackpot = 0, jmult = 0; if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; jmult = jp.mult; } save();
     const ev = { from: me.seat, to: to.seat, gift: g.id, emoji: g.emoji, qty, big: cost >= 1000, jackpot, mult: jmult };
     emit(r, 'gift', ev);
