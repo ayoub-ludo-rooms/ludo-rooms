@@ -274,10 +274,17 @@ function checkPrizes(periodKey) {
 const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 50); // % of a yakut conversion that comes back as coins
 // Relationships are made by sending their dedicated gift: the price is the owner's, and the
 // relationship exists the moment the gift is sent. No request and no acceptance.
-const BOND_DEFAULT = { love: 100000, friend: 80000, brother: 80000 };
+const BOND_DEFAULT = { love: 100000, friend: 100000, brother: 100000 };
 const bondPrices = () => Object.assign({}, BOND_DEFAULT, db.bondPrices || {});
 const bondPrice = t => Math.max(0, Math.floor(+(bondPrices()[t] || 0)));
 // What a person received, gift by gift, and how much he has spent gifting: the profile card reads both.
+// The gift a player can pick right now: the fixed ladder, the multiplier tiles, and the seasonal shelf when it is on.
+function seasonShelf() {
+  const s = db.season; if (!s || !s.on || !Array.isArray(s.gifts) || !s.gifts.length) return [];
+  return s.gifts.map((g, i) => ({ id: 's' + i, name: String(g.name).slice(0, 12), emoji: g.emoji || '🎁', cost: Math.max(1, Math.floor(g.cost) || 1), kind: 'fixed', recvPct: 100, season: s.label || 'season' }));
+}
+const allGifts = () => E.GIFTS.concat(E.MULT_GIFTS, seasonShelf());
+const findGift = id => allGifts().find(g => g.id === id);
 function noteGift(to, from, id, cost) {
   if (to) { to.giftsRecv = to.giftsRecv || {}; to.giftsRecv[id] = (to.giftsRecv[id] || 0) + 1; to.giftValue = (to.giftValue || 0) + cost; }
   if (from) from.giftSpent = (from.giftSpent || 0) + cost;
@@ -305,7 +312,7 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), levels: db.levels || E.LEVEL_DEFAULTS, bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), season: (db.season && db.season.on) ? db.season : null, levels: db.levels || E.LEVEL_DEFAULTS, bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
@@ -330,6 +337,14 @@ function ecoApi(url, b, res) {
       const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
+    }
+    if (A === 'season') { // the seasonal shelf: its label and its gifts, switched on and off by the owner
+      if (b.on === false) { db.season = { on: false }; save(); return send(res, 200, { ok: true, season: { on: false } }); }
+      const label = String(b.label || '').trim().slice(0, 24) || 'Season';
+      const list = Array.isArray(b.gifts) ? b.gifts : String(b.gifts || '').split(',').map(x => x.trim()).filter(Boolean).map(x => { const [n, c, e] = x.split(':'); return { name: n, cost: +c, emoji: e || '🎁' }; });
+      const gifts = list.map(g => ({ name: String(g.name || 'Gift').slice(0, 12), cost: Math.max(1, Math.floor(+g.cost) || 1), emoji: String(g.emoji || '🎁').slice(0, 4) })).slice(0, 8);
+      if (!gifts.length) return bad('bad_season');
+      db.season = { on: true, label, gifts }; save(); return send(res, 200, { ok: true, season: { on: true, label, gifts } });
     }
     if (A === 'levels') { // the owner sets every threshold of the three scales
       const next = {};
@@ -402,7 +417,7 @@ function ecoApi(url, b, res) {
     }
     return bad('unknown');
   }
-  if (A === 'me') return ok({ gifts: E.GIFTS, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate(), bondPrices: bondPrices() });
+  if (A === 'me') return ok({ gifts: allGifts(), season: (db.season && db.season.on) ? { label: db.season.label } : null, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate(), bondPrices: bondPrices() });
   if (A === 'daily') {
     if (u.lastDaily === E.day()) return bad('already_claimed');
     const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); u.streak = u.lastDaily === y ? u.streak + 1 : 1; u.lastDaily = E.day();
@@ -464,7 +479,7 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (!t || t === u) return bad('user_not_found');
     if (blockedEither(t, u)) return bad('blocked');
-    const g = E.GIFTS.find(x => x.id === b.gift);
+    const g = findGift(b.gift);
     if (!g) return bad('no_gift');
     const qty = Math.max(1, Math.min(99, parseInt(b.qty) || 1));
     const cost = g.cost * qty;
@@ -472,8 +487,9 @@ function ecoApi(url, b, res) {
     if (u.coins - (u.locked || 0) < cost) return bad('stake_winnings_cannot_be_gifted');
     E.ensure(t);
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
-    t.yakut += cost; // the receiver gets the full value, in yakut, not in coins
-    noteGift(t, u, g.id, cost);
+    const recv = Math.floor(cost * (g.recvPct || 100) / 100);
+    t.yakut += recv; // fixed gifts pay the full value, multiplier tiles pay their stated fraction
+    noteGift(t, u, g.id, recv);
     const dia = Math.floor(cost * 0.7);
     t.charm += dia; t.diamonds += dia; E.medals(t); E.medals(u); E.fix(u);
     const jp = rollJackpot(cost); let jackpot = 0, mult = 0;
@@ -789,14 +805,14 @@ async function api(req, res, url) {
   }
   else if (url === '/api/gift') {
     const u = userOf(b.auth); const sh = E.SHOP.find(x => x.id === b.gift && x.cost > 0);
-    const g = sh ? { id: sh.id, cost: sh.cost, emoji: { theme: '🎨', frame: '🖼️', bubble: '💬' }[sh.type], item: sh } : E.GIFTS.find(x => x.id === b.gift); const to = r.players.find(p => p.seat === b.to);
+    const g = sh ? { id: sh.id, cost: sh.cost, emoji: { theme: '🎨', frame: '🖼️', bubble: '💬' }[sh.type], item: sh, recvPct: 100 } : findGift(b.gift); const to = r.players.find(p => p.seat === b.to);
     const qty = sh ? 1 : Math.max(1, Math.min(99, parseInt(b.qty) || 1));
     if (!u || !me.user || me.user.toLowerCase() !== u.username.toLowerCase()) return send(res, 403, { error: 'login_required' });
     if (!g || !to || to.seat === me.seat || to.bot) return send(res, 400, { error: 'bad_target' });
     const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
     const cost = g.cost * qty; if (u.coins < cost) return send(res, 400, { error: 'not_enough_coins' }); if (u.coins - (u.locked || 0) < cost) return send(res, 400, { error: 'stake_winnings_cannot_be_gifted' });
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
-    E.fix(u); if (ru) { E.ensure(ru); ru.yakut += cost; noteGift(ru, u, g.id, cost); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
+    E.fix(u); if (ru) { E.ensure(ru); const rv = Math.floor(cost * (g.recvPct || 100) / 100); ru.yakut += rv; noteGift(ru, u, g.id, rv); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
     const jp = rollJackpot(cost); let jackpot = 0, jmult = 0; if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; jmult = jp.mult; } save();
     const ev = { from: me.seat, to: to.seat, gift: g.id, emoji: g.emoji, qty, big: cost >= 1000, jackpot, mult: jmult };
     emit(r, 'gift', ev);

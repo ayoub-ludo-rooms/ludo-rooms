@@ -222,7 +222,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await post('/api/admin/grant', { auth: adminA, username: uname, coins: 500000 });
   const oldFlow = await post('/api/eco/bond', { auth, op: 'propose', username: u3, type: 'love' });
   ok('the old request-and-accept flow is closed', oldFlow.error === 'use_bond_gift', JSON.stringify(oldFlow));
-  const bands = [['brother', uname2, auth2, 80000], ['friend', u4, a4, 80000], ['love', u3, a3, 100000]];
+  const bands = [['brother', uname2, auth2, 100000], ['friend', u4, a4, 100000], ['love', u3, a3, 100000]];
   for (const [type, partner, pauth, price] of bands) {
     const before = (await post('/api/eco/me', { auth })).me.coins;
     const pr = await post('/api/eco/bondgift', { auth, username: partner, type });
@@ -244,10 +244,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const poorBond = await post('/api/eco/bondgift', { auth: auth2, username: u3, type: 'brother' });
   ok('a relationship gift you cannot afford is refused', poorBond.error === 'not_enough_coins', JSON.stringify(poorBond));
   const prices0 = (await post('/api/admin/overview', { auth: adminA })).bondPrices;
-  ok('the relationship prices ship as he set them', prices0.love === 100000 && prices0.friend === 80000 && prices0.brother === 80000, JSON.stringify(prices0));
+  ok('all three relationship gifts ship at 100,000', prices0.love === 100000 && prices0.friend === 100000 && prices0.brother === 100000, JSON.stringify(prices0));
   const prices1 = await post('/api/admin/bondprices', { auth: adminA, love: 120000, friend: 90000, brother: 70000 });
   ok('the owner can change the relationship prices', prices1.ok === true && prices1.bondPrices.love === 120000 && prices1.bondPrices.brother === 70000, JSON.stringify(prices1.bondPrices));
-  const pricesBack = await post('/api/admin/bondprices', { auth: adminA, love: 100000, friend: 80000, brother: 80000 });
+  const pricesBack = await post('/api/admin/bondprices', { auth: adminA, love: 100000, friend: 100000, brother: 100000 });
   ok('and put them back', pricesBack.bondPrices.love === 100000, JSON.stringify(pricesBack.bondPrices));
   // the rare sender multiplier
   const gm0 = (await post('/api/admin/overview', { auth: adminA })).gifts;
@@ -695,6 +695,42 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('and put back to his numbers', back.ok === true && back.levels.play[0] === 10, JSON.stringify(back.levels.play));
     const notAdm = await post('/api/admin/levels', { auth: a1, play: '1,2,3,4,5,6,7,8,9' });
     ok('a player cannot set the scales', notAdm.error === 'not_admin', JSON.stringify(notAdm));
+  }
+
+  {
+    // ---- gift categories: fixed, multiplier tiles, and the seasonal shelf ----
+    const adm = (await post('/api/auth/test', { admin: true })).auth;
+    const r7 = Math.floor(Math.random() * 1e6);
+    const sN = 'sea' + r7, tN = 'set' + r7;
+    const sA = (await post('/api/register', { username: sN, password: 'pass1234' })).auth;
+    const tA = (await post('/api/register', { username: tN, password: 'pass1234' })).auth;
+    await post('/api/admin/grant', { auth: adm, username: sN, coins: 200000 });
+    const meG = await post('/api/eco/me', { auth: sA });
+    ok('the sheet carries fixed gifts and multiplier tiles', meG.gifts.some(g => g.kind === 'fixed') && meG.gifts.some(g => g.kind === 'mult'), JSON.stringify(meG.gifts.map(g => g.kind).join(',')));
+    const mult = meG.gifts.find(g => g.kind === 'mult' && g.cost === 1000);
+    ok('a multiplier tile states its value and the fraction the receiver gets', mult && mult.recvPct === 10, JSON.stringify(mult));
+    const beforeY = (await post('/api/eco/me', { auth: tA })).me.yakut;
+    const m1 = await post('/api/eco/giftuser', { auth: sA, username: tN, gift: 'm1000', qty: 1 });
+    const afterY = (await post('/api/eco/me', { auth: tA })).me.yakut;
+    ok('the receiver of a multiplier tile gets one tenth of its value', m1.ok === true && afterY - beforeY === 100, (afterY - beforeY) + ' yakut');
+    const f1 = await post('/api/eco/giftuser', { auth: sA, username: tN, gift: 'g100', qty: 1 });
+    const y2 = (await post('/api/eco/me', { auth: tA })).me.yakut;
+    ok('a fixed gift pays the receiver its full value', f1.ok === true && y2 - afterY === 100, (y2 - afterY) + ' yakut');
+    ok('no seasonal shelf until the owner turns one on', !(await post('/api/eco/me', { auth: sA })).season, 'none');
+    const season = await post('/api/admin/season', { auth: adm, label: 'رمضان', gifts: 'فانوس:500:🏮, هدية:2000:🎁' });
+    ok('the owner can open a seasonal shelf', season.ok === true && season.season.on === true && (season.season.gifts || []).length === 2, JSON.stringify(season.season));
+    const withSeason = await post('/api/eco/me', { auth: sA });
+    const sg = (withSeason.gifts || []).filter(g => g.season);
+    ok('the seasonal gifts appear on the shelf with their prices', sg.length === 2 && sg[0].cost === 500 && sg[1].cost === 2000, JSON.stringify(sg.map(g => g.name + ':' + g.cost)));
+    const buy = await post('/api/eco/giftuser', { auth: sA, username: tN, gift: sg[0].id, qty: 1 });
+    ok('a seasonal gift can be sent like any other', buy.ok === true, JSON.stringify(buy));
+    const off = await post('/api/admin/season', { auth: adm, on: false });
+    ok('and the shelf can be turned off', off.ok === true && off.season.on === false, JSON.stringify(off.season));
+    ok('once off, its gifts disappear from the sheet', !(await post('/api/eco/me', { auth: sA })).gifts.some(g => g.season), 'gone');
+    const badSeason = await post('/api/admin/season', { auth: adm, label: 'x', gifts: '' });
+    ok('an empty shelf is refused', badSeason.error === 'bad_season', JSON.stringify(badSeason));
+    const notAdm2 = await post('/api/admin/season', { auth: sA, label: 'x', gifts: 'a:1' });
+    ok('a player cannot open a shelf', notAdm2.error === 'not_admin', JSON.stringify(notAdm2));
   }
 
   await stopServer(srv);
