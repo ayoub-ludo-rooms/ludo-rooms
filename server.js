@@ -230,6 +230,14 @@ function agentSummary() {
 const supply = () => (db.supply = db.supply || { cap: null, issued: 0 });
 function mintLeft() { const s = supply(); return (s.cap === null || s.cap === undefined) ? Infinity : Math.max(0, s.cap - (s.issued || 0)); }
 function mintTo(u, n, field) { n = Math.floor(n) || 0; if (n <= 0) return true; if (!u) return false; const s = supply(); if ((s.issued || 0) + n > (s.cap === null || s.cap === undefined ? Infinity : s.cap)) return false; E.ensure(u); if (field === 'wallet') u.wallet += n; else u.coins += n; s.issued = (s.issued || 0) + n; return true; }
+// The owner's official coin economy. These are constants in the code: no agent, no user and
+// no panel field can change them. The one tunable is the buy-back margin the owner sets.
+// 1 MAD = 1,000 coins when a user buys, 1 MAD = 2,000 coins when a user sells back,
+// and an agent's top-up gets 30% more coins than a user's (1 MAD = 1,300 coins).
+const RATE = { buy: 1000, sell: 2000, agentBonus: 1.3 };
+const marginPct = () => (typeof db.margin === 'number' ? db.margin : 10);
+const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct() });
+const mad2 = n => Math.round(n * 100) / 100;
 function supplyInfo() { const s = supply(), left = mintLeft(); return { cap: (s.cap === null || s.cap === undefined) ? null : s.cap, issued: s.issued || 0, remaining: left === Infinity ? null : left }; }
 function ecoApi(url, b, res) {
   const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
@@ -240,14 +248,18 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), buybacks: (db.buybacks || []).slice(-50), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
       const amount = Math.round((+b.amount || 0) * 100) / 100; if (!(amount > 0)) return bad('bad_amount');
-      const coins = Math.floor(+b.coins); if (!(coins >= 1) || coins > 1e9) return bad('bad_coins');
+      // MAD is priced by the official rate, so the coins can never be typed in by hand.
+      // No USD rate has been set, so a USD settlement still takes the coin amount from the owner.
+      let coins;
+      if (cur === 'MAD') coins = Math.round(amount * RATE.buy * RATE.agentBonus);
+      else { coins = Math.floor(+b.coins); if (!(coins >= 1) || coins > 1e9) return bad('bad_coins'); }
       E.ensure(a);
-      const s = { id: 'st' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), at: Date.now(), agent: a.username, currency: cur, amount, coins, ref: String(b.ref || '').trim().slice(0, 80), note: String(b.note || '').trim().slice(0, 200), by: u.username, reversed: false };
+      const s = { id: 'st' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), at: Date.now(), agent: a.username, currency: cur, amount, coins, manualCoins: cur !== 'MAD', ref: String(b.ref || '').trim().slice(0, 80), note: String(b.note || '').trim().slice(0, 200), by: u.username, reversed: false };
       if (!mintTo(a, coins, 'wallet')) return bad('coin_cap_reached');
       (db.settlements = db.settlements || []).push(s); save();
       return send(res, 200, { ok: true, settlement: s, wallet: a.wallet, supply: supplyInfo() });
@@ -261,6 +273,10 @@ function ecoApi(url, b, res) {
       const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
+    }
+    if (A === 'margin') { // the only part of the economy the owner tunes: his share of a buy-back
+      const m = Math.round((+b.margin) * 10) / 10; if (!(m >= 0) || m > 50) return bad('bad_margin');
+      db.margin = m; save(); return send(res, 200, { ok: true, rates: rateInfo() });
     }
     if (A === 'cap') { // the owner's ceiling on coins ever created; empty means no limit
       const s = supply(), raw = b.cap;
@@ -347,7 +363,7 @@ function ecoApi(url, b, res) {
   }
   if (A === 'agents') { const key = u.username.toLowerCase(); const approved = u.agent && u.agent.status === 'approved';
     return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent ? Object.assign({}, u.agent, { wallet: u.wallet || 0 }) : null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1',
-      history: approved ? { wallet: u.wallet || 0, settlements: (db.settlements || []).filter(s => String(s.agent).toLowerCase() === key).slice(-20).reverse(), transfers: (db.transfers || []).filter(s => String(s.from).toLowerCase() === key).slice(-20).reverse() } : null }); }
+      rates: rateInfo(), history: approved ? { wallet: u.wallet || 0, buybacks: (db.buybacks || []).filter(x => String(x.agent).toLowerCase() === key).slice(-20).reverse(), settlements: (db.settlements || []).filter(s => String(s.agent).toLowerCase() === key).slice(-20).reverse(), transfers: (db.transfers || []).filter(s => String(s.from).toLowerCase() === key).slice(-20).reverse() } : null }); }
   if (A === 'exchange') { // OFF by default. Gift earnings (diamonds) only, never coins or stake winnings. Cash is settled outside the app.
     if (process.env.ALLOW_DIAMOND_EXCHANGE !== '1') return bad('exchange_disabled');
     const t = dbUser(b.agent), n = Math.floor(+b.diamonds); if (!t || !t.agent || t.agent.status !== 'approved' || t === u) return bad('bad_target'); if (!(n >= 1) || u.diamonds < n) return bad('not_enough_diamonds');
@@ -362,8 +378,21 @@ function ecoApi(url, b, res) {
     // ever holds coins the owner recorded a settlement for.
     if ((u.wallet || 0) < n) return bad('not_enough_wallet_coins');
     E.ensure(t); u.wallet -= n; t.coins += n; E.fix(u);
-    (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n, walletAfter: u.wallet, by: 'agent' });
+    (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n, officialMAD: mad2(n / RATE.buy), walletAfter: u.wallet, by: 'agent' });
     save(); return ok();
+  }
+  if (A === 'sellback') { // agent buys coins back from a player: official sell rate, minus the owner-set margin
+    const t = dbUser(b.username || b.from), n = Math.floor(+b.coins); const isAgent = x => x.agent && x.agent.status === 'approved';
+    if (!isAgent(u)) return bad('agents_only');
+    if (!t || t === u) return bad('bad_target');
+    if (!(n >= 1)) return bad('bad_amount');
+    E.ensure(t); if ((t.coins || 0) < n) return bad('not_enough_coins');
+    const gross = mad2(n / RATE.sell), m = marginPct();
+    const cut = mad2(gross * m / 100), payout = mad2(gross - cut);
+    t.coins -= n; E.fix(t); u.wallet += n; // the coins go back into his stock; nothing is created
+    const e = { at: Date.now(), agent: u.username, user: t.username, coins: n, grossMAD: gross, marginPct: m, cutMAD: cut, payoutMAD: payout };
+    (db.buybacks = db.buybacks || []).push(e); save();
+    return ok({ buyback: e, wallet: u.wallet });
   }
   if (A === 'checkout') { // creates a pending order; a payment provider must confirm it. Nothing is charged here.
     const pk = E.PACKS.find(x => x.id === b.pack); if (!pk) return bad('no_pack');
