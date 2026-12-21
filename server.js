@@ -270,7 +270,7 @@ function checkPrizes(periodKey) {
   const e = { at: Date.now(), period: key, agent: a.username, coins: tier.coins, tierMAD: tier.mad, soldCoins: top[1], soldMAD: Math.round(mad * 100) / 100, wallet: a.wallet };
   (db.prizeAwards = db.prizeAwards || []).push(e); save(); return [e];
 }
-const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 70); // % of a yakut conversion that comes back as coins
+const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 50); // % of a yakut conversion that comes back as coins
 const yakutPerMAD = () => (typeof db.yakutPerMAD === 'number' ? db.yakutPerMAD : RATE.sell); // yakut per 1 MAD when an agent buys yakut from a player
 const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct(), yakutToCoinsPct: yakutRate(), yakutPerMAD: yakutPerMAD() });
 const mad2 = n => Math.round(n * 100) / 100;
