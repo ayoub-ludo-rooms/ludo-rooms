@@ -271,8 +271,10 @@ function checkPrizes(periodKey) {
   (db.prizeAwards = db.prizeAwards || []).push(e); save(); return [e];
 }
 const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 50); // % of a yakut conversion that comes back as coins
+const yakutRestTo = () => (db.yakutRestTo === 'destroy' ? 'destroy' : 'owner'); // what happens to the part of a conversion the user does not get
+const ownerUser = () => ADMINS.map(a => db.users[a]).find(Boolean) || null;
 const yakutPerMAD = () => (typeof db.yakutPerMAD === 'number' ? db.yakutPerMAD : RATE.sell); // yakut per 1 MAD when an agent buys yakut from a player
-const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct(), yakutToCoinsPct: yakutRate(), yakutPerMAD: yakutPerMAD() });
+const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct(), yakutToCoinsPct: yakutRate(), yakutPerMAD: yakutPerMAD(), yakutRestTo: yakutRestTo() });
 const mad2 = n => Math.round(n * 100) / 100;
 function supplyInfo() { const s = supply(), left = mintLeft(); return { cap: (s.cap === null || s.cap === undefined) ? null : s.cap, issued: s.issued || 0, remaining: left === Infinity ? null : left }; }
 function ecoApi(url, b, res) {
@@ -310,6 +312,10 @@ function ecoApi(url, b, res) {
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
     }
+    if (A === 'yakutshare') { // destroy the rest of a conversion, or keep it for himself
+      const m = String(b.mode || ''); if (m !== 'owner' && m !== 'destroy') return bad('bad_mode');
+      db.yakutRestTo = m; save(); return send(res, 200, { ok: true, rates: rateInfo() });
+    }
     if (A === 'yakutrate') { // both yakut rates are the owner's: the conversion %, and how much yakut an agent pays 1 MAD for
       if (b.perMAD !== undefined) { const per = Math.floor(+b.perMAD); if (!(per >= 1) || per > 1e6) return bad('bad_rate'); db.yakutPerMAD = per; }
       if (b.pct !== undefined) { const p = Math.floor(+b.pct); if (!(p >= 1) || p > 100) return bad('bad_rate'); db.yakutRate = p; }
@@ -336,7 +342,7 @@ function ecoApi(url, b, res) {
     }
     if (!t && A !== 'dismiss') return bad('user_not_found');
     if (A === 'ban') { t.banned = !!b.on; if (b.on) for (const k of Object.keys(db.sessions)) if (db.sessions[k] === t.username.toLowerCase()) delete db.sessions[k]; save(); return send(res, 200, { ok: true }); }
-    if (A === 'grant') { E.ensure(t); const n = Math.max(-1e6, Math.min(1e6, parseInt(b.coins) || 0)); if (n > 0 && !mintTo(t, n)) return bad('coin_cap_reached'); if (n < 0) { t.coins += n; const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) + n); } save(); return send(res, 200, { ok: true, coins: t.coins, supply: supplyInfo() }); }
+    if (A === 'grant') { E.ensure(t); const n = Math.max(-1e12, Math.min(1e12, parseInt(b.coins) || 0)); if (n > 0 && !mintTo(t, n)) return bad('coin_cap_reached'); if (n < 0) { t.coins += n; const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) + n); } save(); return send(res, 200, { ok: true, coins: t.coins, supply: supplyInfo() }); }
     if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; save(); return send(res, 200, { ok: true }); }
     if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
     if (A === 'deluser') { // removes the account, its sessions, its room seats, and every reference to it
@@ -413,9 +419,13 @@ function ecoApi(url, b, res) {
     const pct = yakutRate(), coins = Math.floor(n * pct / 100);
     if (coins < 1) return bad('amount_too_small');
     if (!mintTo(u, coins)) return bad('coin_cap_reached');
-    u.yakut -= n; const burned = n - coins;
-    (db.conversions = db.conversions || []).push({ at: Date.now(), user: u.username, yakut: n, coins, burned, pct });
-    save(); return ok({ yakut: u.yakut, coins, burned, pct, supply: supplyInfo() });
+    u.yakut -= n; const rest = n - coins, mode = yakutRestTo(); let toOwner = 0;
+    // The part the user does not get goes to the owner's own balance by default; the owner can
+    // switch it to being destroyed instead. Either way the supply counter follows the truth.
+    if (mode === 'owner') { const ow = ownerUser(); if (ow && mintTo(ow, rest)) toOwner = rest; else burnCoins(0); }
+    const burned = rest - toOwner;
+    (db.conversions = db.conversions || []).push({ at: Date.now(), user: u.username, yakut: n, coins, toOwner, burned, pct, mode });
+    save(); return ok({ yakut: u.yakut, coins, toOwner, burned, pct, supply: supplyInfo() });
   }
   if (A === 'top') {
     const all = Object.values(db.users).filter(x => !x.banned);
