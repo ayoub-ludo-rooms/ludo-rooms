@@ -905,7 +905,8 @@ const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/api/gate' && req.method === 'POST') {
     const b = await body(req);
-    const norm = v => String(v || '').replace(/[\s-]/g, '').toLowerCase();
+    // a phone keyboard and a small font turn l into I and O into 0: fold those so the code still lands
+    const norm = v => String(v || '').replace(/[\s-]/g, '').toLowerCase().replace(/[1il|]/g, 'l').replace(/[0o]/g, 'o');
     if (!ACCESS_CODE || norm(b.code) !== norm(ACCESS_CODE)) return send(res, 403, { error: 'wrong_code' });
     const secure = String(req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
     res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'ludo_access=' + ACCESS_TOKEN + '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' + secure });

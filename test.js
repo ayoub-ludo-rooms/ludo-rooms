@@ -777,6 +777,7 @@ ok('each scale has 100 levels, steps that rise every time and a 1.5M last step',
     const gpost = async c => { const r = await fetch(gbase + '/api/gate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: c }) }); return r.status; };
     ok('the gate takes the code when a phone capitalizes it and adds a space', (await gpost('Test-code-42 ')) === 200, 'capitalized + trailing space');
     ok('the gate takes the code with a dash typed as a space', (await gpost('test code 42')) === 200, 'spaces instead of dashes');
+    ok('the gate takes the code when l is read as a capital I', (await gpost('Test-Code-42'.replace('l','I'))) === 200, 'capital I instead of l');
     ok('the gate still refuses a wrong code', (await gpost('nope')) === 403, 'wrong code');
     const page = await fetch(gbase + '/');
     ok('and serves no page without the code', page.status === 401, page.status);
