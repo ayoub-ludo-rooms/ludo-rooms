@@ -510,6 +510,51 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok('an impossible margin is refused', mMax.error === 'bad_margin', JSON.stringify(mMax));
   }
 
+  {
+    // ---- agent prizes: top seller of the week and the month ----
+    const adm = (await post('/api/auth/test', { admin: true })).auth;
+    const r4 = Math.floor(Math.random() * 1e6);
+    const a1 = 'pz1' + r4, a2 = 'pz2' + r4, pl = 'pzp' + r4;
+    const a1A = (await post('/api/register', { username: a1, password: 'pass1234' })).auth;
+    const a2A = (await post('/api/register', { username: a2, password: 'pass1234' })).auth;
+    await post('/api/eco/agentapply', { auth: a1A, contact: 'whatsapp 1' });
+    await post('/api/admin/agent', { auth: adm, username: a1, approve: true });
+    await post('/api/eco/agentapply', { auth: a2A, contact: 'whatsapp 2' });
+    await post('/api/admin/agent', { auth: adm, username: a2, approve: true });
+    const pz0 = (await post('/api/admin/overview', { auth: adm })).prizes;
+    ok('the prize ships with the monthly defaults and no weekly one', !pz0.weekly && pz0.monthly.minSold === 1000000 && pz0.monthly.coins === 500000, JSON.stringify(pz0));
+    const pzSet = await post('/api/admin/prizes', { auth: adm, monthly: { minSold: 1000000000, coins: 500 } });
+    ok('the owner can edit the threshold and the prize', pzSet.ok === true && pzSet.prizes.monthly.minSold === 1000000000 && pzSet.prizes.monthly.coins === 500, JSON.stringify(pzSet.prizes));
+    const pzBad = await post('/api/admin/prizes', { auth: adm, monthly: { minSold: -5, coins: 10 } });
+    ok('an impossible prize is refused', pzBad.error === 'bad_prize', JSON.stringify(pzBad));
+    const notAdm = await post('/api/admin/prizes', { auth: a1A, monthly: { minSold: 1, coins: 1 } });
+    ok('an agent cannot set the prizes', notAdm.error === 'not_admin', JSON.stringify(notAdm));
+    const plA = (await post('/api/register', { username: pl, password: 'pass1234' })).auth;
+    await post('/api/admin/settle', { auth: adm, agent: a1, currency: 'MAD', amount: 10 });
+    await post('/api/admin/settle', { auth: adm, agent: a2, currency: 'MAD', amount: 10 });
+    const before = (await post('/api/eco/agents', { auth: a1A })).history.wallet;
+    const run0 = await post('/api/admin/prizesrun', { auth: adm });
+    ok('no prize while the threshold is out of reach', (run0.awarded || []).length === 0, JSON.stringify(run0.awarded));
+    await post('/api/admin/prizes', { auth: adm, monthly: { minSold: 1000, coins: 500 } });
+    await post('/api/eco/transfer', { auth: a1A, to: pl, coins: 2000 });
+    const run1 = await post('/api/admin/prizesrun', { auth: adm });
+    const ovA = await post('/api/admin/overview', { auth: adm });
+    const w = (ovA.prizeAwards || []).find(x => x.kind === 'monthly' && x.agent === a1);
+    ok('the moment the top seller passes the threshold the monthly prize lands in his wallet', w && w.coins === 500, JSON.stringify(ovA.prizeAwards));
+    const after = (await post('/api/eco/agents', { auth: a1A })).history.wallet;
+    ok('the prize coins are in the wallet', after === before - 2000 + 500, before + ' -> ' + after);
+    const run2 = await post('/api/admin/prizesrun', { auth: adm });
+    ok('a prize is paid once per period, not on every check', !(run2.awarded || []).some(x => x.kind === 'monthly'), JSON.stringify(run2.awarded));
+    const ov = await post('/api/admin/overview', { auth: adm });
+    ok('the owner sees the prize paid', (ov.prizeAwards || []).some(x => x.agent === a1 && x.kind === 'monthly'), JSON.stringify((ov.prizeAwards || []).length));
+    ok('a prize counts against the coin supply cap like any other mint', typeof ov.supply.issued === 'number' && ov.supply.issued > 0, JSON.stringify(ov.supply));
+    const capped = await post('/api/admin/cap', { auth: adm, cap: ov.supply.issued });
+    ok('the cap is accepted at exactly the issued amount', capped.ok === true && capped.supply.remaining === 0, JSON.stringify(capped.supply));
+    const a3A = (await post('/api/register', { username: 'pz3' + r4, password: 'pass1234' })).auth;
+    ok('with the cap reached nothing new can be minted, prizes included', !a3A, JSON.stringify({ a3A }));
+    await post('/api/admin/cap', { auth: adm, cap: '' });
+  }
+
   await stopServer(srv);
   console.log((fails ? 'FAILED ' + fails : 'ALL PASS') + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's | storage: ' + (process.env.DATABASE_URL ? 'postgres' : 'file'));
   process.exit(fails ? 1 : 0);

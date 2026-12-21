@@ -236,6 +236,32 @@ function mintTo(u, n, field) { n = Math.floor(n) || 0; if (n <= 0) return true; 
 // and an agent's top-up gets 30% more coins than a user's (1 MAD = 1,300 coins).
 const RATE = { buy: 1000, sell: 2000, agentBonus: 1.3 };
 const marginPct = () => (typeof db.margin === 'number' ? db.margin : 10);
+// Agent prizes: the one automatic credit into an agent's wallet, and it is paid for selling,
+// not for settling. The owner sets both thresholds and both prize amounts in the panel; a
+// prize counts against the coin supply cap like every other mint. One award per period.
+const PRIZE_DEFAULTS = { monthly: { minSold: 1000000, coins: 500000 } };
+const prizeCfg = () => { const c = db.prizes || {}; return { monthly: Object.assign({}, PRIZE_DEFAULTS.monthly, c.monthly || {}) }; };
+function periodOf(kind, at) { const d = new Date(at || Date.now()); if (kind === 'monthly') return d.toISOString().slice(0, 7);
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return 'W' + t.toISOString().slice(0, 10); }
+function periodStart(kind) { const d = new Date(); if (kind === 'monthly') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.getTime(); }
+function checkPrizes() {
+  const cfg = prizeCfg(), out = [];
+  for (const kind of ['monthly']) {
+    const c = cfg[kind]; if (!(c.coins > 0) || !(c.minSold > 0)) continue;
+    const key = periodOf(kind);
+    if ((db.prizeAwards || []).some(a => a.kind === kind && a.period === key)) continue;
+    const since = periodStart(kind), sold = {};
+    for (const t of db.transfers || []) if ((t.at || 0) >= since) { const k = String(t.from).toLowerCase(); sold[k] = (sold[k] || 0) + (t.coins || 0); }
+    const top = Object.entries(sold).sort((a, b) => b[1] - a[1])[0];
+    if (!top || top[1] < c.minSold) continue;
+    const a = dbUser(top[0]); if (!a || !a.agent || a.agent.status !== 'approved') continue;
+    if (!mintTo(a, c.coins, 'wallet')) continue; // the cap still rules; it waits for room
+    const e = { at: Date.now(), kind, period: key, agent: a.username, coins: c.coins, soldCoins: top[1], wallet: a.wallet };
+    (db.prizeAwards = db.prizeAwards || []).push(e); out.push(e); save();
+  }
+  return out;
+}
 const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct() });
 const mad2 = n => Math.round(n * 100) / 100;
 function supplyInfo() { const s = supply(), left = mintLeft(); return { cap: (s.cap === null || s.cap === undefined) ? null : s.cap, issued: s.issued || 0, remaining: left === Infinity ? null : left }; }
@@ -248,7 +274,7 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), buybacks: (db.buybacks || []).slice(-50), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
@@ -274,6 +300,15 @@ function ecoApi(url, b, res) {
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
     }
+    if (A === 'prizes') { // the owner sets both thresholds and both prize amounts
+      const c = prizeCfg(), next = { monthly: Object.assign({}, c.monthly) };
+      for (const kind of ['monthly']) { const src = b[kind]; if (!src) continue;
+        const minSold = Math.floor(+(src.minSold)), coins = Math.floor(+(src.coins));
+        if (!(minSold >= 0) || minSold > 1e12 || !(coins >= 0) || coins > 1e9) return bad('bad_prize');
+        next[kind] = { minSold, coins }; }
+      db.prizes = next; save(); return send(res, 200, { ok: true, prizes: prizeCfg() });
+    }
+    if (A === 'prizesrun') return send(res, 200, { ok: true, awarded: checkPrizes(), prizes: prizeCfg(), awards: (db.prizeAwards || []).slice(-20) });
     if (A === 'margin') { // the only part of the economy the owner tunes: his share of a buy-back
       const m = Math.round((+b.margin) * 10) / 10; if (!(m >= 0) || m > 50) return bad('bad_margin');
       db.margin = m; save(); return send(res, 200, { ok: true, rates: rateInfo() });
@@ -379,7 +414,7 @@ function ecoApi(url, b, res) {
     if ((u.wallet || 0) < n) return bad('not_enough_wallet_coins');
     E.ensure(t); u.wallet -= n; t.coins += n; E.fix(u);
     (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n, officialMAD: mad2(n / RATE.buy), walletAfter: u.wallet, by: 'agent' });
-    save(); return ok();
+    save(); checkPrizes(); return ok();
   }
   if (A === 'sellback') { // agent buys coins back from a player: official sell rate, minus the owner-set margin
     const t = dbUser(b.username || b.from), n = Math.floor(+b.coins); const isAgent = x => x.agent && x.agent.status === 'approved';
@@ -766,6 +801,7 @@ const server = http.createServer(async (req, res) => {
   const PUBDIR = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname; const rel = url === '/' ? 'index.html' : url.replace(/\.\./g, ''); if (PUBDIR === __dirname && !['index.html', '/manifest.webmanifest', '/icon.svg', '/sw.js'].includes(rel)) { res.writeHead(404); return res.end('not found'); } const f = path.join(PUBDIR, rel);
   fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); res.end(d); });
 });
+setInterval(() => { try { checkPrizes(); } catch (e) { console.error('prize check failed', e.message); } }, 60000);
 setInterval(() => { for (const [k, r] of rooms) if (Date.now() - r.last > 6 * 3600e3 && r.clients.size === 0) { if (r.status === 'lobby') r.players.forEach(p => refund(r, p)); rooms.delete(k); save(); } }, 600e3);
 async function boot() {
   let backend = 'file';
