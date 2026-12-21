@@ -5,7 +5,10 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = path.join(process.env.DATA_DIR || __dirname, 'data.json');
-const META_KEYS = ['orders', 'transfers', 'exchanges', 'reports', 'house'];
+// Everything on the database object except the account tables is stored as meta, so the
+// settlement ledger, the buy-backs, the conversions, the prizes, the coin supply counter and
+// every owner setting survive a restart instead of quietly resetting.
+const META_SKIP = new Set(['users', 'sessions', 'rooms']);
 
 let pool = null;
 let mode = 'file';
@@ -69,7 +72,8 @@ function snapshot(db, roomsMap, roomData) {
   const sessions = Object.entries(db.sessions || {}).map(([k, v]) => [k, v]);
   const rooms = [...roomsMap.values()].map(roomData).filter(Boolean);
   const meta = {};
-  for (const k of META_KEYS) meta[k] = db[k] === undefined ? (k === 'house' ? 0 : []) : db[k];
+  for (const k of Object.keys(db)) { if (META_SKIP.has(k) || db[k] === undefined) continue; meta[k] = db[k]; }
+  if (meta.house === undefined) meta.house = 0;
   return { users, sessions, rooms, meta };
 }
 

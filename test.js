@@ -397,6 +397,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const meSeat = back.state && back.state.players.find(p => p.seat === back.state.you);
   ok('seat survived the restart', !!meSeat && meSeat.chair === 3, meSeat && ('chair=' + meSeat.chair));
   ok('old session token still works after restart', !!back.state, back.error);
+  { // the economy meta has to survive a restart, not just the accounts
+    const a = (await post('/api/auth/test', { admin: true })).auth;
+    const ov = await post('/api/admin/overview', { auth: a });
+    ok('the economy log survives a restart (invites recorded before it)', (ov.invites || []).length > 0, (ov.invites || []).length + ' invites');
+    ok('the coin supply counter survives a restart', ov.supply && ov.supply.issued > 0, JSON.stringify(ov.supply));
+    ok('the owner settings survive a restart', ov.rates && ov.rates.buyCoinsPerMAD === 1000 && !!(ov.levels || {}).play, JSON.stringify({ rates: !!ov.rates, levels: !!ov.levels }));
+  }
 
   // ---- admin panel still reads through the store ----
   const adminLogin = await post('/api/auth/test', { admin: true });
