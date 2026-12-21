@@ -480,7 +480,7 @@ window.act=act;
 let giftTo=null;
 function pillClickOld(seat){if(seat===S.you)return;const p=S.players.find(x=>x.seat===seat);if(p&&!p.bot){const r=prompt('Report '+p.name+'? Type a reason (Cancel = open gift menu)');if(r)api('report',{seat,reason:r});else{giftTo=seat;openGift();}}}
 function supportLine(){const s=(ECO&&ECO.me&&ECO.me.support)||{level:1,spent:0,left:0,next:null};const n=v=>(+v||0).toLocaleString('en-US');
- return '<div class="small" style="display:flex;gap:5px;align-items:center;justify-content:center;background:#1f1740;border:1px solid #3b2f6b;border-radius:10px;padding:5px 8px;margin:0 0 6px;font-size:12px;white-space:nowrap;overflow:hidden">'
+ return '<div class="small" dir="ltr" style="display:flex;gap:5px;align-items:center;justify-content:center;background:#1f1740;border:1px solid #3b2f6b;border-radius:10px;padding:5px 8px;margin:0 0 6px;font-size:12px;white-space:nowrap;overflow:hidden">'
   +'<span>🟢 Lv'+s.level+'</span><b>'+n(s.spent)+'</b><span>given</span>'
   +(s.next==null?'<span>· top level</span>':'<b>'+n(s.left)+'</b><span>left to Lv'+(s.level+1)+'</span>')+'</div>';}
 async function openGift(){if(!auth)return toast('Login to send gifts');if(!ECO)await loadEco();giftOpen=true;
