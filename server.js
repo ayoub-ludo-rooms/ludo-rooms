@@ -271,7 +271,8 @@ function checkPrizes(periodKey) {
   (db.prizeAwards = db.prizeAwards || []).push(e); save(); return [e];
 }
 const yakutRate = () => (typeof db.yakutRate === 'number' ? db.yakutRate : 70); // % of a yakut conversion that comes back as coins
-const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct(), yakutToCoinsPct: yakutRate() });
+const yakutPerMAD = () => (typeof db.yakutPerMAD === 'number' ? db.yakutPerMAD : RATE.sell); // yakut per 1 MAD when an agent buys yakut from a player
+const rateInfo = () => ({ buyCoinsPerMAD: RATE.buy, sellCoinsPerMAD: RATE.sell, agentCoinsPerMAD: Math.round(RATE.buy * RATE.agentBonus), buybackMarginPct: marginPct(), yakutToCoinsPct: yakutRate(), yakutPerMAD: yakutPerMAD() });
 const mad2 = n => Math.round(n * 100) / 100;
 function supplyInfo() { const s = supply(), left = mintLeft(); return { cap: (s.cap === null || s.cap === undefined) ? null : s.cap, issued: s.issued || 0, remaining: left === Infinity ? null : left }; }
 function ecoApi(url, b, res) {
@@ -309,9 +310,10 @@ function ecoApi(url, b, res) {
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
     }
-    if (A === 'yakutrate') { // the only part of the yakut conversion the owner tunes
-      const p = Math.floor(+b.pct); if (!(p >= 1) || p > 100) return bad('bad_rate');
-      db.yakutRate = p; save(); return send(res, 200, { ok: true, rates: rateInfo() });
+    if (A === 'yakutrate') { // both yakut rates are the owner's: the conversion %, and how much yakut an agent pays 1 MAD for
+      if (b.perMAD !== undefined) { const per = Math.floor(+b.perMAD); if (!(per >= 1) || per > 1e6) return bad('bad_rate'); db.yakutPerMAD = per; }
+      if (b.pct !== undefined) { const p = Math.floor(+b.pct); if (!(p >= 1) || p > 100) return bad('bad_rate'); db.yakutRate = p; }
+      save(); return send(res, 200, { ok: true, rates: rateInfo() });
     }
     if (A === 'prizes') { // the owner edits every threshold and every amount
       const list = Array.isArray(b.tiers) ? b.tiers : null; if (!list || !list.length || list.length > 8) return bad('bad_prize');
@@ -422,7 +424,7 @@ function ecoApi(url, b, res) {
   }
   if (A === 'agents') { const key = u.username.toLowerCase(); const approved = u.agent && u.agent.status === 'approved';
     return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent ? Object.assign({}, u.agent, { wallet: u.wallet || 0 }) : null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1',
-      rates: rateInfo(), history: approved ? { wallet: u.wallet || 0, buybacks: (db.buybacks || []).filter(x => String(x.agent).toLowerCase() === key).slice(-20).reverse(), settlements: (db.settlements || []).filter(s => String(s.agent).toLowerCase() === key).slice(-20).reverse(), transfers: (db.transfers || []).filter(s => String(s.from).toLowerCase() === key).slice(-20).reverse() } : null }); }
+      rates: rateInfo(), history: approved ? { wallet: u.wallet || 0, yakut: u.yakut || 0, buybacks: (db.buybacks || []).filter(x => String(x.agent).toLowerCase() === key).slice(-20).reverse(), settlements: (db.settlements || []).filter(s => String(s.agent).toLowerCase() === key).slice(-20).reverse(), transfers: (db.transfers || []).filter(s => String(s.from).toLowerCase() === key).slice(-20).reverse() } : null }); }
   if (A === 'exchange') { // OFF by default. Gift earnings (diamonds) only, never coins or stake winnings. Cash is settled outside the app.
     if (process.env.ALLOW_DIAMOND_EXCHANGE !== '1') return bad('exchange_disabled');
     const t = dbUser(b.agent), n = Math.floor(+b.diamonds); if (!t || !t.agent || t.agent.status !== 'approved' || t === u) return bad('bad_target'); if (!(n >= 1) || u.diamonds < n) return bad('not_enough_diamonds');
@@ -440,18 +442,19 @@ function ecoApi(url, b, res) {
     (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n, officialMAD: mad2(n / RATE.buy), walletAfter: u.wallet, by: 'agent' });
     save(); return ok();
   }
-  if (A === 'sellback') { // agent buys coins back from a player: official sell rate, minus the owner-set margin
-    const t = dbUser(b.username || b.from), n = Math.floor(+b.coins); const isAgent = x => x.agent && x.agent.status === 'approved';
+  if (A === 'sellback') return bad('coin_buyback_disabled'); // coins are bought and spent inside the app; they never come back out as money
+  if (A === 'yakutback') { // the only money exit: an agent buys yakut from a player, at the owner's rate, minus the owner's margin
+    const t = dbUser(b.username || b.from), n = Math.floor(+(b.yakut || b.amount)); const isAgent = x => x.agent && x.agent.status === 'approved';
     if (!isAgent(u)) return bad('agents_only');
     if (!t || t === u) return bad('bad_target');
     if (!(n >= 1)) return bad('bad_amount');
-    E.ensure(t); if ((t.coins || 0) < n) return bad('not_enough_coins');
-    const gross = mad2(n / RATE.sell), m = marginPct();
+    E.ensure(t); if ((t.yakut || 0) < n) return bad('not_enough_yakut');
+    const gross = mad2(n / yakutPerMAD()), m = marginPct();
     const cut = mad2(gross * m / 100), payout = mad2(gross - cut);
-    t.coins -= n; E.fix(t); u.wallet += n; // the coins go back into his stock; nothing is created
-    const e = { at: Date.now(), agent: u.username, user: t.username, coins: n, grossMAD: gross, marginPct: m, cutMAD: cut, payoutMAD: payout };
+    t.yakut -= n; u.yakut = (u.yakut || 0) + n; // he holds the yakut he paid for; he can convert it to coins at the owner's rate
+    const e = { at: Date.now(), agent: u.username, user: t.username, yakut: n, grossMAD: gross, marginPct: m, cutMAD: cut, payoutMAD: payout };
     (db.buybacks = db.buybacks || []).push(e); save();
-    return ok({ buyback: e, wallet: u.wallet });
+    return ok({ yakutback: e, yakut: u.yakut });
   }
   if (A === 'checkout') { // creates a pending order; a payment provider must confirm it. Nothing is charged here.
     const pk = E.PACKS.find(x => x.id === b.pack); if (!pk) return bad('no_pack');
