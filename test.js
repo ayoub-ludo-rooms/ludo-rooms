@@ -239,6 +239,36 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const invAfter3 = (await post('/api/eco/me', { auth: aNew })).me.coins;
   ok('self referral pays nothing', invAfter3 === 500, String(invAfter3));
 
+  // ---- moderation: co-host, room ban, per-user block ----
+  const modRoom = await post('/api/create', { auth, name: uname, type: 'ludo', public: false });
+  const j3 = await post('/api/join', { code: modRoom.code, auth: a3, name: u3 });
+  const j4 = await post('/api/join', { code: modRoom.code, auth: a4, name: u4 });
+  const seatOf = async (tok) => (await post('/api/poll', { code: modRoom.code, token: tok })).state.you;
+  const seat3 = await seatOf(j3.token), seat4 = await seatOf(j4.token);
+  const co = await post('/api/cohost', { code: modRoom.code, token: modRoom.token, seat: seat3, on: true });
+  ok('the host can make a co-host', co.ok === true, JSON.stringify(co));
+  const muteByCohost = await post('/api/hostmute', { code: modRoom.code, token: j3.token, seat: seat4, on: true });
+  ok('a co-host can mute another player', muteByCohost.ok === true, JSON.stringify(muteByCohost));
+  const banByPlain = await post('/api/roomban', { code: modRoom.code, token: j4.token, seat: seat3 });
+  ok('a plain player cannot ban anyone', banByPlain.error === 'host_only', JSON.stringify(banByPlain));
+  const ban = await post('/api/roomban', { code: modRoom.code, token: j3.token, seat: seat4 });
+  ok('a co-host can ban a player', ban.ok === true, JSON.stringify(ban));
+  const rejoinBanned = await post('/api/join', { code: modRoom.code, token: j4.token, auth: a4 });
+  ok('a banned session cannot rejoin', rejoinBanned.error === 'removed_from_room', JSON.stringify(rejoinBanned));
+  const freshJoin = await post('/api/join', { code: modRoom.code, auth: a4, name: u4 });
+  ok('the banned account cannot rejoin with a new session either', freshJoin.error === 'removed_from_room', JSON.stringify(freshJoin));
+
+  const blk = await post('/api/block', { auth, username: u3, on: true });
+  ok('a user can be blocked', blk.ok === true && (blk.blocked || []).includes(u3.toLowerCase()), JSON.stringify(blk));
+  const giftBlocked = await post('/api/eco/giftuser', { auth: a3, username: uname, gift: 'rose' });
+  ok('a blocked user cannot gift the blocker', giftBlocked.error === 'blocked', JSON.stringify(giftBlocked));
+  const blockRoom = await post('/api/create', { auth, name: uname, type: 'tod', public: false });
+  const blockedJoin = await post('/api/join', { code: blockRoom.code, auth: a3, name: u3 });
+  ok('a blocked user cannot join a room the blocker is in', blockedJoin.error === 'blocked_in_room', JSON.stringify(blockedJoin));
+  const unblk = await post('/api/block', { auth, username: u3, on: false });
+  const afterUnblock = await post('/api/join', { code: blockRoom.code, auth: a3, name: u3 });
+  ok('unblocking lets them join again', unblk.ok === true && !!afterUnblock.token, JSON.stringify({ ok: unblk.ok, joined: !!afterUnblock.token }));
+
   // ---- leave a lobby room open, then restart the server ----
   const lobby = await post('/api/create', { auth, name: uname, stake: 0, public: true, chairs: 12 });
   const sit = await post('/api/sit', { code: lobby.code, token: lobby.token, i: 3 });

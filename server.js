@@ -26,7 +26,8 @@ const dbUser = name => name ? db.users[String(name).toLowerCase()] : null;
 const rooms = new Map();
 // Serialised room shape: everything a restarted server needs to put the room back.
 const roomData = r => ({ code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, cardAt: r.cardAt || 0, dom: r.dom || null, public: !!r.public, stake: r.stake || 0, chairs: r.chairs || 8, locked: r.locked || [], status: r.status, turn: r.turn, dice: r.dice, sixes: r.sixes || 0, movable: r.movable || [], pieces: r.pieces, winners: r.winners || [], log: r.log || '', awarded: !!r.awarded,
-  players: r.players.map(p => ({ token: p.token, name: p.name, avatar: p.avatar, user: p.user, seat: p.seat, bot: !!p.bot, host: !!p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, finished: !!p.finished, hostMuted: !!p.hostMuted })),
+  banned: r.banned || [], bannedUsers: r.bannedUsers || [],
+  players: r.players.map(p => ({ token: p.token, name: p.name, avatar: p.avatar, user: p.user, seat: p.seat, bot: !!p.bot, host: !!p.host, cohost: !!p.cohost, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, finished: !!p.finished, hostMuted: !!p.hostMuted })),
   chat: r.chat.slice(-60), invites: r.invites || {}, last: r.last });
 function reviveRoom(d) {
   return Object.assign({}, d, { type: d.type || 'ludo', dom: d.dom || null, clients: new Set(), timer: null, invites: d.invites || {}, chat: d.chat || [], locked: d.locked || [], movable: d.movable || [], winners: d.winners || [], sixes: d.sixes || 0,
@@ -45,7 +46,7 @@ function publicState(r, me) {
   return {
     code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, public: r.public, stake: r.stake,
     dom: r.dom ? { chain: r.dom.chain.slice(-60), ends: r.dom.ends, turn: r.dom.turn, boneyard: r.dom.boneyard.length, seats: r.dom.seats, passes: r.dom.passes, hand: me ? (r.dom.hand[me.seat] || []) : [], counts: Object.fromEntries(r.dom.seats.map(x => [x, (r.dom.hand[x] || []).length])) } : null, pot: r.stake * gp(r).length, locked: r.locked || [], chairs: r.chairs || 8, status: r.status, turn: r.turn, dice: r.dice, movable: r.movable, pieces: r.pieces, winners: r.winners, log: r.log,
-    players: r.players.map(p => ({ seat: p.seat, name: p.name, avatar: p.avatar, voice: !!p.voice, muted: !!p.muted, user: p.user, ...E.publicInfo(dbUser(p.user)), bot: p.bot, host: p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, hostMuted: !!p.hostMuted, connected: p.bot || p.connected, finished: p.finished })),
+    players: r.players.map(p => ({ seat: p.seat, name: p.name, avatar: p.avatar, voice: !!p.voice, muted: !!p.muted, user: p.user, ...E.publicInfo(dbUser(p.user)), bot: p.bot, host: p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, hostMuted: !!p.hostMuted, cohost: !!p.cohost, connected: p.bot || p.connected, finished: p.finished })),
     chat: r.chat.slice(-60), you: me ? me.seat : null
   };
 }
@@ -146,6 +147,14 @@ function endStake(r, w) {
   const pot = r.stake * gp(r).length, win = Math.floor(pot * (1 - FEE)); db.house = (db.house || 0) + (pot - win);
   const u = dbUser(w.user); if (u) { u.coins += win; u.locked = (u.locked || 0) + win; } r.log = w.name + ' won ' + win + ' 🪙'; r.status = 'finished'; r.dice = null; r.movable = []; awardGame(r); save();
 }
+// Moderation helpers: room bans and per-user blocks.
+const blockedBy = (target, me) => !!(target && me && (target.blocked || []).includes(String(me.username).toLowerCase()));
+const blockedEither = (a, b) => blockedBy(a, b) || blockedBy(b, a);
+function roomHasBlockOf(r, acct) {
+  if (!acct) return false;
+  const k = acct.username.toLowerCase();
+  return r.players.some(p => p.user && (() => { const u = dbUser(p.user); return u && (u.blocked || []).includes(k); })());
+}
 // Invite credit: the first room a new account enters through someone's link pays the inviter once.
 function creditInvite(acct, ref) {
   if (!acct || !ref) return;
@@ -220,7 +229,7 @@ function ecoApi(url, b, res) {
     u.coins -= t.cost; u.wealth += t.cost; u.vip = { lvl: t.lvl, until: Math.max(Date.now(), u.vip.until || 0) + 30 * 864e5 }; u.stats.vipBought++; return ok(); }
   if (A === 'bond') {
     const TYPES = ['brother', 'friend', 'love']; const t = dbUser(b.username); const op = b.op;
-    if (op === 'propose') { if (!t || t === u) return bad('user_not_found'); E.ensure(t); if (!TYPES.includes(b.type)) return bad('bad_type');
+    if (op === 'propose') { if (!t || t === u) return bad('user_not_found'); if (blockedEither(t, u)) return bad('blocked'); E.ensure(t); if (!TYPES.includes(b.type)) return bad('bad_type');
       if (u.bonds.some(x => x.with === t.username)) return bad('already_bonded'); if (t.bondReq.some(x => x.from === u.username)) return bad('already_sent');
       if (u.bonds.length >= 6 || t.bonds.length >= 6) return bad('too_many_bonds'); if (b.type === 'love' && (u.bonds.some(x => x.type === 'love') || t.bonds.some(x => x.type === 'love'))) return bad('already_has_love_bond');
       t.bondReq.push({ from: u.username, type: b.type }); return ok(); }
@@ -233,7 +242,7 @@ function ecoApi(url, b, res) {
   if (A === 'cp') {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
-    if (b.op === 'propose') { if (!t || t === u) return bad('user_not_found'); if (u.cp || t.cp) return bad('already_paired'); if (u.coins < 520) return bad('not_enough_coins');
+    if (b.op === 'propose') { if (!t || t === u) return bad('user_not_found'); if (blockedEither(t, u)) return bad('blocked'); if (u.cp || t.cp) return bad('already_paired'); if (u.coins < 520) return bad('not_enough_coins');
       E.ensure(t); if (t.cpReq.includes(u.username)) return bad('already_sent'); u.coins -= 520; t.cpReq.push(u.username); return ok(); }
     if (b.op === 'accept' || b.op === 'decline') { const f = dbUser(b.username); if (!f || !u.cpReq.includes(f.username)) return bad('no_request'); u.cpReq = u.cpReq.filter(x => x !== f.username);
       if (b.op === 'decline' || u.cp || f.cp) { f.coins += 520; return ok(); } u.cp = f.username; f.cp = u.username; return ok(); }
@@ -243,6 +252,7 @@ function ecoApi(url, b, res) {
   if (A === 'giftuser') { // send a gift to any account, outside a room
     const t = dbUser(b.username);
     if (!t || t === u) return bad('user_not_found');
+    if (blockedEither(t, u)) return bad('blocked');
     const g = E.GIFTS.find(x => x.id === b.gift);
     if (!g) return bad('no_gift');
     const qty = Math.max(1, Math.min(99, parseInt(b.qty) || 1));
@@ -381,6 +391,17 @@ async function api(req, res, url) {
     const inRoom = {}; for (const r of rooms.values()) r.players.forEach(p => { if (p.user && p.connected && r.status === 'lobby') inRoom[p.user.toLowerCase()] = r.code; });
     u.friends = u.friends.filter(f => !!db.users[String(f).toLowerCase()]); // never show a deleted account
     return send(res, 200, { username: u.username, avatar: u.avatar, friends: u.friends.map(f => { const fu = db.users[f.toLowerCase()]; return { username: f, avatar: fu ? fu.avatar : '🙂', online: online.has(f.toLowerCase()), room: inRoom[f.toLowerCase()] || null }; }) }); }
+  if (url === '/api/block') {
+    const u = userOf(b.auth);
+    if (!u) return send(res, 403, { error: 'not_logged_in' });
+    const t = dbUser(b.username);
+    if (!t || t === u) return send(res, 400, { error: 'user_not_found' });
+    u.blocked = u.blocked || [];
+    const k = t.username.toLowerCase();
+    if (b.on) { if (!u.blocked.includes(k)) u.blocked.push(k); } else u.blocked = u.blocked.filter(x => x !== k);
+    save();
+    return send(res, 200, { ok: true, blocked: u.blocked });
+  }
   if (url === '/api/profile') {
     const t = dbUser(b.username);
     if (!t) return send(res, 404, { error: 'user_not_found' });
@@ -394,6 +415,7 @@ async function api(req, res, url) {
       frame: E.publicInfo(t).frame, bubble: E.publicInfo(t).bubble, vipColor: E.publicInfo(t).vipColor, theme: (E.SHOP.find(x => x.id === t.eq.theme) || E.SHOP[0]).data,
       agent: !!(t.agent && t.agent.status === 'approved'),
       isFriend: !!(meU && (meU.friends || []).some(f => f.toLowerCase() === t.username.toLowerCase())),
+      blocked: !!(meU && (meU.blocked || []).includes(t.username.toLowerCase())),
       me: !!(meU && meU.username.toLowerCase() === t.username.toLowerCase())
     });
   }
@@ -427,6 +449,10 @@ async function api(req, res, url) {
   const r = rooms.get(String(b.code || url.split('/')[3] || '').toUpperCase());
   if (url === '/api/join') {
     if (!r) return send(res, 404, { error: 'room_not_found' });
+    if (b.token && (r.banned || []).includes(b.token)) return send(res, 403, { error: 'removed_from_room' });
+    const joinAcct = userOf(b.auth);
+    if (joinAcct && (r.bannedUsers || []).includes(joinAcct.username.toLowerCase())) return send(res, 403, { error: 'removed_from_room' });
+    if (joinAcct && roomHasBlockOf(r, joinAcct)) return send(res, 403, { error: 'blocked_in_room' });
     const back = b.token && r.players.find(p => p.token === b.token);
     if (back) return send(res, 200, { code: r.code, token: back.token });
     const acct = userOf(b.auth); let p;
@@ -500,8 +526,20 @@ async function api(req, res, url) {
   else if (url === '/api/setchairs') { if (!me.host) return send(res, 403, { error: 'host_only' }); const n = +b.n; if (![8, 12, 16, 20].includes(n)) return send(res, 400, { error: 'bad_count' }); r.chairs = n; r.locked = (r.locked || []).filter(x => x < n); r.players.forEach(p => { if (p.chair != null && p.chair >= n) { p.chair = null; p.voice = false; p.muted = false; } }); }
   else if (url === '/api/stand') { me.chair = null; me.voice = false; me.muted = false; }
   else if (url === '/api/lockchair') { if (!me.host) return send(res, 403, { error: 'host_only' }); const i = +b.i; r.locked = (r.locked || []).filter(x => x !== i); if (b.on) { r.locked.push(i); r.players.forEach(p => { if (p.chair === i && !p.host) { p.chair = null; p.voice = false; p.muted = false; } }); } }
-  else if (url === '/api/hostmute') { if (!me.host) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (t) { t.hostMuted = !!b.on; t.muted = !!b.on; } }
-  else if (url === '/api/kick') { if (!me.host) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (!t || t === me || (!t.spec && r.status !== 'lobby')) return send(res, 400, { error: 'not_allowed' }); if (!t.spec) refund(r, t); r.players = r.players.filter(p => p !== t); r.kicked = (r.kicked || []).concat(t.token); }
+  else if (url === '/api/hostmute') { if (!me.host && !me.cohost) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (t) { t.hostMuted = !!b.on; t.muted = !!b.on; } }
+  else if (url === '/api/cohost') { if (!me.host) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (!t || t === me || t.bot) return send(res, 400, { error: 'bad_target' }); t.cohost = !!b.on; r.chat.push({ name: '🛡️', seat: me.seat, text: t.name + (b.on ? ' is now a co-host' : ' is no longer a co-host'), at: Date.now() }); }
+  else if (url === '/api/roomban') {
+    if (!me.host && !me.cohost) return send(res, 403, { error: 'host_only' });
+    const t = r.players.find(p => p.seat === b.seat);
+    if (!t || t === me || t.host || t.bot) return send(res, 400, { error: 'bad_target' });
+    r.banned = (r.banned || []).concat(t.token);
+    if (t.user) r.bannedUsers = (r.bannedUsers || []).concat(String(t.user).toLowerCase());
+    refund(r, t);
+    r.players = r.players.filter(p => p !== t);
+    if (!r.players.some(p => p.host)) { const nh = r.players.find(p => !p.bot && !p.spec); if (nh) nh.host = true; }
+    r.chat.push({ name: '🚫', seat: me.seat, text: t.name + ' was removed from the room', at: Date.now() });
+  }
+  else if (url === '/api/kick') { if (!me.host && !me.cohost) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (!t || t === me || (!t.spec && r.status !== 'lobby')) return send(res, 400, { error: 'not_allowed' }); if (!t.spec) refund(r, t); r.players = r.players.filter(p => p !== t); r.kicked = (r.kicked || []).concat(t.token); }
   else if (url === '/api/takeseat') { if (!me.spec || r.status !== 'lobby' || gp(r).length >= 4 || r.stake) return send(res, 400, { error: 'not_allowed' }); me.spec = false; me.seat = SEAT_ORDER.find(s => !r.players.some(p => p.seat === s && p !== me)); }
   else if (url === '/api/dom/play') {
     if (r.type !== 'dominoes' || !r.dom || r.status !== 'playing') return send(res, 400, { error: 'no_game' });
