@@ -38,6 +38,15 @@ const MEDALS = [
 const FILTER = /\b(fuck|shit|bitch|asshole|dick)\b|كلب|حمار|زب|قحبة|ابن\s?الكلب/gi;
 
 const day = () => new Date().toISOString().slice(0, 10);
+// Ten levels per category. Level 1 is 0, and each entry below is the total that unlocks the next level.
+const LEVEL_DEFAULTS = {
+  support: [1000, 5000, 15000, 40000, 120000, 350000, 1000000, 3000000, 8000000],
+  reception: [1000, 5000, 15000, 40000, 120000, 350000, 1000000, 3000000, 8000000],
+  play: [10, 50, 150, 400, 1000, 2500, 6000, 15000, 40000]
+};
+let LEVELS = LEVEL_DEFAULTS;
+const setLevels = l => { LEVELS = { support: (l && l.support) || LEVEL_DEFAULTS.support, reception: (l && l.reception) || LEVEL_DEFAULTS.reception, play: (l && l.play) || LEVEL_DEFAULTS.play }; };
+const levelOf = (v, table) => { let n = 1; for (const t of (table || [])) if ((v || 0) >= t) n++; return Math.min(10, n); };
 const lvlOf = (v, k) => Math.floor(Math.sqrt(Math.max(0, v) / k)) + 1;
 function ensure(u) {
   if (u.coins === undefined) Object.assign(u, { coins: 500, diamonds: 0, locked: 0, xp: 0, wealth: 0, charm: 0, streak: 0, lastDaily: '', vip: { lvl: 0, until: 0 }, medals: [], inv: ['theme_classic'], eq: { theme: 'theme_classic', frame: null, bubble: null }, cp: null, cpReq: [], banned: false });
@@ -56,7 +65,7 @@ function addXp(u, n) { u.xp += n; }
 function publicInfo(u) {
   if (!u) return {};
   ensure(u); const v = vipLvl(u), fr = SHOP.find(s => s.id === u.eq.frame), bu = SHOP.find(s => s.id === u.eq.bubble);
-  return { level: lvlOf(u.xp, 50), supportLvl: lvlOf(u.giftSpent || 0, 5000), recvLvl: lvlOf(u.giftValue || 0, 5000), wealthLvl: lvlOf(u.wealth, 500), charmLvl: lvlOf(u.charm, 500), vip: v, vipColor: v ? VIP[v - 1].color : null, frame: fr ? fr.data.color : null, bubble: bu ? bu.data.color : null, cp: u.cp, bonds: u.bonds, medals: u.medals.length, agent: !!(u.agent && u.agent.status === 'approved') };
+  return { level: levelOf((u.stats || {}).played, LEVELS.play), supportLvl: levelOf(u.giftSpent, LEVELS.support), recvLvl: levelOf(u.giftValue, LEVELS.reception), wealthLvl: lvlOf(u.wealth, 500), charmLvl: lvlOf(u.charm, 500), vip: v, vipColor: v ? VIP[v - 1].color : null, frame: fr ? fr.data.color : null, bubble: bu ? bu.data.color : null, cp: u.cp, bonds: u.bonds, medals: u.medals.length, agent: !!(u.agent && u.agent.status === 'approved') };
 }
 function me(u) {
   ensure(u); medals(u);
@@ -66,4 +75,4 @@ function me(u) {
     tasks: TASKS.map(t => ({ id: t.id, need: t.need, reward: t.reward, have: Math.min(u.tasks[t.key], t.need), claimed: u.tasks.claimed.includes(t.id) })),
     theme: (SHOP.find(s => s.id === u.eq.theme) || SHOP[0]).data };
 }
-module.exports = { fix, GIFTS, TIERS, SHOP, VIP, PACKS, TASKS, MEDALS, FILTER, day, lvlOf, ensure, vipLvl, medals, addXp, publicInfo, me };
+module.exports = { fix, GIFTS, TIERS, LEVEL_DEFAULTS, setLevels, levelOf, SHOP, VIP, PACKS, TASKS, MEDALS, FILTER, day, lvlOf, ensure, vipLvl, medals, addXp, publicInfo, me };

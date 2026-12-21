@@ -305,7 +305,7 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), levels: db.levels || E.LEVEL_DEFAULTS, bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
@@ -330,6 +330,17 @@ function ecoApi(url, b, res) {
       const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
       return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
+    }
+    if (A === 'levels') { // the owner sets every threshold of the three scales
+      const next = {};
+      for (const k of ['support', 'reception', 'play']) {
+        const raw = b[k]; if (raw === undefined) { next[k] = (db.levels && db.levels[k]) || E.LEVEL_DEFAULTS[k]; continue; }
+        const list = (Array.isArray(raw) ? raw : String(raw).split(/[^0-9]+/)).map(Number).filter(n => n >= 0);
+        if (list.length !== 9) return bad('bad_levels');
+        for (let i = 1; i < list.length; i++) if (list[i] <= list[i - 1]) return bad('levels_must_climb');
+        next[k] = list;
+      }
+      db.levels = next; E.setLevels(next); save(); return send(res, 200, { ok: true, levels: next });
     }
     if (A === 'bondprices') { // what each relationship gift costs
       const next = Object.assign({}, bondPrices());
@@ -687,14 +698,14 @@ async function api(req, res, url) {
     const meU = userOf(b.auth);
     const medals = (t.medals || []).map(id => { const m = E.MEDALS.find(x => x.id === id); return m ? { id, name: m.name, emoji: m.emoji } : null; }).filter(Boolean);
     return send(res, 200, {
-      username: t.username, avatar: t.avatar, level: E.lvlOf(t.xp || 0, 50), vip: E.vipLvl(t),
+      username: t.username, avatar: t.avatar, level: E.publicInfo(t).level, vip: E.vipLvl(t),
       charm: t.charm || 0, charmLvl: E.lvlOf(t.charm || 0, 500), wealth: t.wealth || 0, wealthLvl: E.lvlOf(t.wealth || 0, 500),
       medals, bonds: (t.bonds || []).map(x => ({ with: x.with, type: x.type })), cp: t.cp || null,
       frame: E.publicInfo(t).frame, bubble: E.publicInfo(t).bubble, vipColor: E.publicInfo(t).vipColor, theme: (E.SHOP.find(x => x.id === t.eq.theme) || E.SHOP[0]).data,
       agent: !!(t.agent && t.agent.status === 'approved'),
-      support: { level: E.lvlOf(t.giftSpent || 0, 5000), spent: t.giftSpent || 0 },
-      reception: { level: E.lvlOf(t.giftValue || 0, 5000), value: t.giftValue || 0 },
-      play: { level: E.lvlOf(t.xp || 0, 50) },
+      support: { level: E.publicInfo(t).supportLvl, spent: t.giftSpent || 0 },
+      reception: { level: E.publicInfo(t).recvLvl, value: t.giftValue || 0 },
+      play: { level: E.publicInfo(t).level, played: (t.stats || {}).played || 0 },
       giftsReceived: Object.entries(t.giftsRecv || {}).map(([id, count]) => {
         const g = E.GIFTS.find(x => x.id === id), b = String(id).startsWith('bond_') ? String(id).slice(5) : null;
         return { id, count, name: g ? g.name : (b ? (b === 'love' ? 'Love' : b === 'friend' ? 'Friendship' : 'Brotherhood') : id), emoji: g ? g.emoji : (b === 'love' ? '💗' : b === 'friend' ? '⭐' : '🤝'), cost: g ? g.cost : (b ? bondPrice(b) : 0) };
@@ -914,6 +925,7 @@ async function boot() {
     db = Object.assign({ users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], settlements: [], reports: [], house: 0 }, snap.db);
     // First boot after the supply cap shipped: start the counter from the coins that already exist,
     // so the owner's "issued" figure is true from day one instead of starting at zero.
+    E.setLevels(db.levels);
     if (!db.supply) db.supply = { cap: null, issued: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0) };
     try { checkPrizes(); } catch (e) { console.error('prize check failed', e.message); } // settle a month that closed while the server was down
     for (const d of snap.rooms) { try { const r = reviveRoom(d); rooms.set(r.code, r); } catch (e) { console.error('room restore failed', e.message); } }

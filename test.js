@@ -666,6 +666,37 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await post('/api/admin/giftmult', { auth: adm, chance: 0 });
   }
 
+  {
+    // ---- the three ten-level scales ----
+    const adm = (await post('/api/auth/test', { admin: true })).auth;
+    const r6 = Math.floor(Math.random() * 1e6);
+    const n1 = 'lvl' + r6, n2 = 'lvr' + r6;
+    const a1 = (await post('/api/register', { username: n1, password: 'pass1234' })).auth;
+    const a2 = (await post('/api/register', { username: n2, password: 'pass1234' })).auth;
+    const ov = await post('/api/admin/overview', { auth: adm });
+    ok('the three scales ship with his numbers', (ov.levels.support || []).join(',') === '1000,5000,15000,40000,120000,350000,1000000,3000000,8000000' && (ov.levels.play || []).join(',') === '10,50,150,400,1000,2500,6000,15000,40000', JSON.stringify(ov.levels));
+    const p0 = await post('/api/profile', { auth: a1, username: n1 });
+    ok('a fresh account is level 1 on all three', p0.play.level === 1 && p0.support.level === 1 && p0.reception.level === 1, JSON.stringify({ play: p0.play, sup: p0.support, rec: p0.reception }));
+    await post('/api/admin/grant', { auth: adm, username: n1, coins: 5000 });
+    await post('/api/eco/giftuser', { auth: a1, username: n2, gift: 'g1000', qty: 1 }); // 1,000 given, 1,000 received
+    const p1 = await post('/api/profile', { auth: a1, username: n1 });
+    const p2 = await post('/api/profile', { auth: a1, username: n2 });
+    ok('1,000 given is support level 2', p1.support.level === 2 && p1.support.spent === 1000, JSON.stringify(p1.support));
+    ok('1,000 received is reception level 2', p2.reception.level === 2 && p2.reception.value === 1000, JSON.stringify(p2.reception));
+    const lv = await post('/api/admin/levels', { auth: adm, support: '500,900,9000,30000,100000,300000,900000,2500000,7000000', reception: '1000,5000,15000,40000,120000,350000,1000000,3000000,8000000', play: '10,50,150,400,1000,2500,6000,15000,40000' });
+    ok('the owner can change a scale', lv.ok === true && lv.levels.support[0] === 500, JSON.stringify((lv.levels || {}).support));
+    const p3 = await post('/api/profile', { auth: a1, username: n1 });
+    ok('the badge follows the new scale', p3.support.level === 3, p3.support.level);
+    const bad = await post('/api/admin/levels', { auth: adm, support: '5,4,3,2,1,1,1,1,1' });
+    ok('a scale that does not climb is refused', bad.error === 'levels_must_climb', JSON.stringify(bad));
+    const short = await post('/api/admin/levels', { auth: adm, play: '10,50' });
+    ok('a scale must have nine steps', short.error === 'bad_levels', JSON.stringify(short));
+    const back = await post('/api/admin/levels', { auth: adm, support: '1000,5000,15000,40000,120000,350000,1000000,3000000,8000000', reception: '1000,5000,15000,40000,120000,350000,1000000,3000000,8000000', play: '10,50,150,400,1000,2500,6000,15000,40000' });
+    ok('and put back to his numbers', back.ok === true && back.levels.play[0] === 10, JSON.stringify(back.levels.play));
+    const notAdm = await post('/api/admin/levels', { auth: a1, play: '1,2,3,4,5,6,7,8,9' });
+    ok('a player cannot set the scales', notAdm.error === 'not_admin', JSON.stringify(notAdm));
+  }
+
   await stopServer(srv);
   console.log((fails ? 'FAILED ' + fails : 'ALL PASS') + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's | storage: ' + (process.env.DATABASE_URL ? 'postgres' : 'file'));
   process.exit(fails ? 1 : 0);
