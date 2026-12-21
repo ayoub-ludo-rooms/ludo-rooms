@@ -26,7 +26,7 @@ const dbUser = name => name ? db.users[String(name).toLowerCase()] : null;
 const rooms = new Map();
 // Serialised room shape: everything a restarted server needs to put the room back.
 const roomData = r => ({ code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, cardAt: r.cardAt || 0, dom: r.dom || null, public: !!r.public, stake: r.stake || 0, chairs: r.chairs || 8, locked: r.locked || [], status: r.status, turn: r.turn, dice: r.dice, sixes: r.sixes || 0, movable: r.movable || [], pieces: r.pieces, winners: r.winners || [], log: r.log || '', awarded: !!r.awarded,
-  banned: r.banned || [], bannedUsers: r.bannedUsers || [],
+  banned: r.banned || [], bannedUsers: r.bannedUsers || [], match: r.match || null,
   players: r.players.map(p => ({ token: p.token, name: p.name, avatar: p.avatar, user: p.user, seat: p.seat, bot: !!p.bot, host: !!p.host, cohost: !!p.cohost, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, finished: !!p.finished, hostMuted: !!p.hostMuted })),
   chat: r.chat.slice(-60), invites: r.invites || {}, last: r.last });
 function reviveRoom(d) {
@@ -139,6 +139,30 @@ function schedule(r) { // drive bots / disconnected players
     else if (r.movable.length) doMove(r, p, G.botChoose(r.pieces, p.seat, r.dice, r.movable));
     broadcast(r);
   }, delay);
+}
+// ---- language exchange matching ----
+const LANGS = ['العربية', 'الدارجة', 'Français', 'English', 'Español', 'Deutsch', 'Türkçe', 'Italiano'];
+const INTERESTS = ['كرة القدم', 'موسيقى', 'سفر', 'طبخ', 'ألعاب', 'كتب', 'تقنية', 'دراسة'];
+db.langQueue = db.langQueue || [];
+function langMatch(u) { // returns a room the user was just matched into, or null
+  const now = Date.now();
+  const meKey = u.username.toLowerCase();
+  db.langQueue = (db.langQueue || []).filter(q => now - q.at < 10 * 60000 && db.users[String(q.username).toLowerCase()]);
+  const partner = db.langQueue.find(q => String(q.username).toLowerCase() !== meKey && q.speaks === u.learns && q.learns === u.speaks && !blockedEither(dbUser(q.username), u));
+  db.langQueue = db.langQueue.filter(q => String(q.username).toLowerCase() !== meKey);
+  if (!partner) { db.langQueue.push({ username: u.username, speaks: u.speaks, learns: u.learns, at: now }); save(); return null; }
+  db.langQueue = db.langQueue.filter(q => String(q.username).toLowerCase() !== String(partner.username).toLowerCase());
+  const other = dbUser(partner.username);
+  if (!other) { db.langQueue.push({ username: u.username, speaks: u.speaks, learns: u.learns, at: now }); save(); return null; }
+  const r = createRoom();
+  r.type = 'lang'; r.public = false; r.chairs = 8; r.langs = [u.speaks, u.learns];
+  const a = addPlayer(r, u.username, false, u); a.chair = 0;
+  const b2 = addPlayer(r, other.username, false, other); b2.chair = 1;
+  const shared = (u.interests || []).filter(x => (other.interests || []).includes(x));
+  r.match = { for: other.username.toLowerCase(), token: b2.token, by: u.username };
+  r.chat.push({ name: '🔎', seat: 0, text: 'لقاء جديد: ' + u.username + ' ↔ ' + other.username + (shared.length ? ' · مشترك: ' + shared.join('، ') : ''), at: Date.now() });
+  save(); broadcast(r);
+  return { room: r, player: a, partner: other.username, shared };
 }
 const STAKES = [0, 100, 500, 1000, 5000], FEE = 0.1;
 function escrow(r, acct) { if (!r.stake) return null; if (!acct) return 'login_required_for_stake'; if (acct.coins < r.stake) return 'not_enough_coins'; acct.coins -= r.stake; return null; }
@@ -385,6 +409,43 @@ async function api(req, res, url) {
   if (url.startsWith('/api/auth/')) return authApi(url, b, res);
   if (url.startsWith('/api/webhook/')) return send(res, 501, { error: 'webhook_not_implemented' }); // verify provider signature, then creditOrder(order)
   if (url.startsWith('/api/eco/') || url.startsWith('/api/admin/')) return ecoApi(url, b, res);
+  if (url === '/api/lang/prefs') {
+    const u = userOf(b.auth);
+    if (!u) return send(res, 403, { error: 'not_logged_in' });
+    const speaks = String(b.speaks || '').trim(), learns = String(b.learns || '').trim();
+    if (!LANGS.includes(speaks) || !LANGS.includes(learns)) return send(res, 400, { error: 'bad_language' });
+    if (speaks === learns) return send(res, 400, { error: 'pick_two_different_languages' });
+    u.speaks = speaks; u.learns = learns;
+    u.interests = Array.isArray(b.interests) ? b.interests.filter(x => INTERESTS.includes(x)).slice(0, 8) : (u.interests || []);
+    save();
+    return send(res, 200, { ok: true, speaks, learns, interests: u.interests, languages: LANGS, allInterests: INTERESTS });
+  }
+  if (url === '/api/lang/find') {
+    const u = userOf(b.auth);
+    if (!u) return send(res, 403, { error: 'not_logged_in' });
+    if (!u.speaks || !u.learns) return send(res, 400, { error: 'set_prefs_first' });
+    const hit = langMatch(u);
+    if (hit) return send(res, 200, { matched: true, code: hit.room.code, token: hit.player.token, partner: hit.partner, shared: hit.shared, langs: hit.room.langs });
+    return send(res, 200, { waiting: true, queue: db.langQueue.length, langs: [u.speaks, u.learns] });
+  }
+  if (url === '/api/lang/status') {
+    const u = userOf(b.auth);
+    if (!u) return send(res, 403, { error: 'not_logged_in' });
+    const key = u.username.toLowerCase();
+    for (const r of rooms.values()) {
+      if (r.match && r.match.for === key && r.status !== 'finished') return send(res, 200, { matched: true, code: r.code, token: r.match.token, partner: r.match.by, langs: r.langs });
+    }
+    const q = (db.langQueue || []).find(x => String(x.username).toLowerCase() === key);
+    return send(res, 200, { waiting: !!q, queue: (db.langQueue || []).length });
+  }
+  if (url === '/api/lang/cancel') {
+    const u = userOf(b.auth);
+    if (!u) return send(res, 403, { error: 'not_logged_in' });
+    const key = u.username.toLowerCase();
+    db.langQueue = (db.langQueue || []).filter(x => String(x.username).toLowerCase() !== key);
+    save();
+    return send(res, 200, { ok: true });
+  }
   if (url === '/api/rooms') return send(res, 200, { rooms: [...rooms.values()].filter(r => r.public && r.players.length < (r.chairs || 8)).map(r => ({ code: r.code, type: r.type || 'ludo', langs: r.langs || null, host: r.players[0] && r.players[0].name, players: r.players.length, playing: r.status !== 'lobby', stake: r.stake })) });
   if (url === '/api/me') { const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
     const online = new Set(); for (const r of rooms.values()) r.players.forEach(p => { if (p.user && p.connected) online.add(p.user.toLowerCase()); });

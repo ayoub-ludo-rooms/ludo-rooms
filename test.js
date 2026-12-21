@@ -277,6 +277,36 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const afterUnblock = await post('/api/join', { code: blockRoom.code, auth: a3, name: u3 });
   ok('unblocking lets them join again', unblk.ok === true && !!afterUnblock.token, JSON.stringify({ ok: unblk.ok, joined: !!afterUnblock.token }));
 
+  // ---- language partner matching ----
+  const la = 'lga' + Math.floor(Math.random() * 1e6), lb = 'lgb' + Math.floor(Math.random() * 1e6), lgc2 = 'lgc' + Math.floor(Math.random() * 1e6);
+  const aLa = (await post('/api/register', { username: la, password: 'secret123' })).auth;
+  const aLb = (await post('/api/register', { username: lb, password: 'secret123' })).auth;
+  const aLc = (await post('/api/register', { username: lgc2, password: 'secret123' })).auth;
+  const noPrefs = await post('/api/lang/find', { auth: aLa });
+  ok('matching needs preferences first', noPrefs.error === 'set_prefs_first', JSON.stringify(noPrefs));
+  const sameLang = await post('/api/lang/prefs', { auth: aLa, speaks: 'English', learns: 'English' });
+  ok('the two languages must differ', sameLang.error === 'pick_two_different_languages', JSON.stringify(sameLang));
+  const prefsA = await post('/api/lang/prefs', { auth: aLa, speaks: 'العربية', learns: 'English', interests: ['موسيقى', 'سفر'] });
+  ok('preferences are saved', prefsA.ok === true, JSON.stringify(prefsA).slice(0, 90));
+  const waitA = await post('/api/lang/find', { auth: aLa });
+  ok('the first partner waits in the queue', waitA.waiting === true, JSON.stringify(waitA));
+  await post('/api/lang/prefs', { auth: aLb, speaks: 'English', learns: 'العربية', interests: ['سفر', 'كتب'] });
+  const matchB = await post('/api/lang/find', { auth: aLb });
+  ok('a complementary partner is matched immediately', matchB.matched === true && !!matchB.code, JSON.stringify({ matched: matchB.matched, partner: matchB.partner }));
+  ok('shared interests are reported', Array.isArray(matchB.shared) && matchB.shared.includes('سفر'), JSON.stringify(matchB.shared));
+  const statA = await post('/api/lang/status', { auth: aLa });
+  ok('the waiting partner is told about the match', statA.matched === true && statA.code === matchB.code, JSON.stringify({ code: statA.code, partner: statA.partner }));
+  const roomA = await post('/api/poll', { code: statA.code, token: statA.token });
+  const roomB = await post('/api/poll', { code: matchB.code, token: matchB.token });
+  ok('both partners are seated in the matched room', roomA.state.players.length === 2 && roomB.state.players.length === 2, roomA.state.players.length + '/' + roomB.state.players.length);
+  ok('the matched room is a language room with the pair', roomA.state.type === 'lang' && Array.isArray(roomA.state.langs) && roomA.state.langs.length === 2, JSON.stringify(roomA.state.langs));
+  await post('/api/lang/prefs', { auth: aLc, speaks: 'Français', learns: 'Español' });
+  const noMatch = await post('/api/lang/find', { auth: aLc });
+  ok('a partner with no complement waits', noMatch.waiting === true, JSON.stringify(noMatch));
+  const cancelled = await post('/api/lang/cancel', { auth: aLc });
+  const afterCancel = await post('/api/lang/status', { auth: aLc });
+  ok('a waiting player can cancel', cancelled.ok === true && afterCancel.waiting === false, JSON.stringify(afterCancel));
+
   // ---- leave a lobby room open, then restart the server ----
   const lobby = await post('/api/create', { auth, name: uname, stake: 0, public: true, chairs: 12 });
   const sit = await post('/api/sit', { code: lobby.code, token: lobby.token, i: 3 });
