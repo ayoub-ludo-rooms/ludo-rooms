@@ -445,6 +445,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   }
 
+  {
+    const adm = (await post('/api/auth/test', { admin: true })).auth;
+    const r2 = Math.floor(Math.random() * 1e6);
+    const an = 'del' + r2;
+    const aA = (await post('/api/register', { username: an, password: 'pass1234' })).auth;
+    await post('/api/eco/agentapply', { auth: aA, contact: 'tg @del' });
+    await post('/api/admin/agent', { auth: adm, username: an, approve: true });
+    const st = await post('/api/admin/settle', { auth: adm, agent: an, currency: 'MAD', amount: 5, coins: 300 });
+    ok('settlement credits a wallet before the agent is deleted', st.ok === true && st.wallet === 300, JSON.stringify(st));
+    const delBlocked = await post('/api/admin/deluser', { auth: adm, username: an });
+    ok('an agent with coins still in his wallet cannot be deleted by accident', delBlocked.error === 'wallet_not_empty', JSON.stringify(delBlocked));
+    const delForced = await post('/api/admin/deluser', { auth: adm, username: an, force: true });
+    ok('deleting him works when forced', delForced.ok === true, JSON.stringify(delForced));
+    const rev = await post('/api/admin/unsettle', { auth: adm, id: st.settlement.id });
+    ok('a settlement for a deleted agent can still be reversed, so the ledger stays true', rev.ok === true, JSON.stringify(rev));
+  }
+
   await stopServer(srv);
   console.log((fails ? 'FAILED ' + fails : 'ALL PASS') + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's | storage: ' + (process.env.DATABASE_URL ? 'postgres' : 'file'));
   process.exit(fails ? 1 : 0);

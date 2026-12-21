@@ -254,11 +254,13 @@ function ecoApi(url, b, res) {
     }
     if (A === 'unsettle') { // reverses a settlement recorded by mistake; refused if the coins were already sold
       const s = (db.settlements || []).find(x => x.id === String(b.id || '')); if (!s) return bad('not_found'); if (s.reversed) return bad('already_reversed');
-      const a = dbUser(s.agent); if (!a) return bad('user_not_found'); E.ensure(a);
-      if (a.wallet < s.coins) return bad('wallet_too_low');
-      a.wallet -= s.coins; const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
+      const a = dbUser(s.agent);
+      // If the agent's account is gone there is no wallet left to protect: the entry can still be
+      // marked reversed so the ledger and the issued count stay true.
+      if (a) { E.ensure(a); if (a.wallet < s.coins) return bad('wallet_too_low'); a.wallet -= s.coins; }
+      const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
       s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
-      return send(res, 200, { ok: true, settlement: s, wallet: a.wallet });
+      return send(res, 200, { ok: true, settlement: s, wallet: a ? a.wallet : null });
     }
     if (A === 'cap') { // the owner's ceiling on coins ever created; empty means no limit
       const s = supply(), raw = b.cap;
@@ -272,6 +274,7 @@ function ecoApi(url, b, res) {
     if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; save(); return send(res, 200, { ok: true }); }
     if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
     if (A === 'deluser') { // removes the account, its sessions, its room seats, and every reference to it
+      if (t.agent && t.agent.status === 'approved' && (t.wallet || 0) > 0 && !b.force) return bad('wallet_not_empty'); // deleting him would destroy coins the owner paid for
       const key = t.username.toLowerCase();
       for (const k of Object.keys(db.sessions)) if (db.sessions[k] === key) delete db.sessions[k];
       for (const [c, r] of rooms) { r.players = r.players.filter(p => String(p.user || '').toLowerCase() !== key); if (!r.players.some(p => !p.bot)) rooms.delete(c); }
