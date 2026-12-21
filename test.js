@@ -30,6 +30,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const t0 = Date.now();
+  if (process.env.DATABASE_URL) { // start from an empty database so runs cannot see each other's rooms
+    const { Client } = require('pg');
+    const c = new Client({ connectionString: process.env.DATABASE_URL });
+    await c.connect();
+    await c.query('drop schema public cascade');
+    await c.query('create schema public');
+    await c.end();
+  }
   let srv = await startServer();
   const h = await get('/api/health');
   ok('health endpoint reports the storage backend', h.ok === true, h.store);
