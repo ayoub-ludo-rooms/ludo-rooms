@@ -30,6 +30,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const t0 = Date.now();
+  { // the page's own JavaScript must parse, or the whole app is dead in the browser
+    const fs2 = require('fs'), vm = require('vm');
+    const html = fs2.readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
+    const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    let bad = null;
+    for (const b of blocks) { try { new vm.Script(b); } catch (e) { bad = e.message; } }
+    ok('the page JavaScript parses', !bad && blocks.length >= 2, bad || blocks.length + ' blocks');
+  }
   if (process.env.DATABASE_URL) { // start from an empty database so runs cannot see each other's rooms
     const { Client } = require('pg');
     const c = new Client({ connectionString: process.env.DATABASE_URL });
