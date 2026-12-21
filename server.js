@@ -930,7 +930,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.startsWith('/api/')) return api(req, res, url);
   const PUBDIR = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname; const rel = url === '/' ? 'index.html' : url.replace(/\.\./g, ''); if (PUBDIR === __dirname && !['index.html', '/manifest.webmanifest', '/icon.svg', '/sw.js'].includes(rel)) { res.writeHead(404); return res.end('not found'); } const f = path.join(PUBDIR, rel);
   fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } // the app shell and the worker are never cached by the phone, so a deploy reaches every phone on the next open
-  const ext = path.extname(f), nocache = ext === '.html' || rel === 'sw.js';
+  const ext = path.extname(f), nocache = ext === '.html' || rel.replace(/^\//, '') === 'sw.js';
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', ...(nocache ? { 'Cache-Control': 'no-store, must-revalidate' } : { 'Cache-Control': 'public, max-age=300' }) }); res.end(d); });
 });
 setInterval(() => { try { checkPrizes(); } catch (e) { console.error('prize check failed', e.message); } }, 3600000);
