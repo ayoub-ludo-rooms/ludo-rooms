@@ -352,7 +352,7 @@ function ecoApi(url, b, res) {
       for (const k of ['support', 'reception', 'play']) {
         const raw = b[k]; if (raw === undefined) { next[k] = (db.levels && db.levels[k]) || E.LEVEL_DEFAULTS[k]; continue; }
         const list = (Array.isArray(raw) ? raw : String(raw).split(/[^0-9]+/)).map(Number).filter(n => n >= 0);
-        if (list.length !== 9) return bad('bad_levels');
+        if (list.length !== 99) return bad('bad_levels');
         for (let i = 1; i < list.length; i++) if (list[i] <= list[i - 1]) return bad('levels_must_climb');
         next[k] = list;
       }

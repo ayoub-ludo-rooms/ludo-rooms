@@ -315,7 +315,7 @@ $('vmute').onclick=async()=>{const me=S.players.find(p=>p.seat===S.you);const r=
 
 // ---- Stage 4-6: wallet, gifts, shop, VIP, medals, CP, coin store, admin ----
 let ECO=null;const L=(o,k)=>o[k];
-async function profileCard(u){if(!u)return toast('Login first');const r=await api('profile',{username:u});if(r.error)return toast(r.error);
+async function profileCard(u){if(!u)return toast('Login first');openProfile=u;const r=await api('profile',{username:u});if(r.error)return toast(r.error);
  const bonds=(r.bonds||[]).map(x=>{const B=BOND[x.type]||{};return '<div class="bond '+x.type+'" style="margin:4px 0"><span class="m">'+B.e+' '+esc(x.with)+' · '+B.ar+' / '+B.en+'</span></div>';}).join('')||'<div class="small">No relationships yet</div>';
  const gifts=(r.giftsReceived||[]).map(g=>'<div class="item"><span>'+g.emoji+' '+esc(g.name)+'</span><b>×'+g.count+'</b></div>').join('')||'<div class="small">No gifts received yet</div>';
  const sup=(r.support||{level:1,spent:0});
@@ -362,9 +362,10 @@ function pollLang(){
 }
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600);}
 function modal(t,h){$('mt').textContent=t;$('mb').innerHTML=h;$('modal').style.display='flex';}
-function closeModal(){$('modal').style.display='none';if(langT){clearInterval(langT);langT=null;api('lang/cancel',{});}}
+function closeModal(){openProfile=null;$('modal').style.display='none';if(langT){clearInterval(langT);langT=null;api('lang/cancel',{});}}
 function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`🪙 ${m.coins} · 🔺 ${m.yakut||0} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
-async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)return;ECO=r;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;$('adminbtn').style.display=r.isAdmin?'inline-block':'none';updateWallet();draw();if((r.me.bondReq||[]).length)toast('🤝 '+r.me.bondReq.length+' relationship request(s): Bonds');}
+let openProfile=null;
+async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)return;ECO=r;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;$('adminbtn').style.display=r.isAdmin?'inline-block':'none';updateWallet();draw();if((r.me.bondReq||[]).length)toast('🤝 '+r.me.bondReq.length+' relationship request(s): Bonds');if(openProfile&&document.querySelector('.modal'))profileCard(openProfile);}
 async function ecoCall(op,b){const r=await api('eco/'+op,b);if(r.error){toast('⚠ '+r.error);return r;}if(r.me){ECO.me=r.me;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;updateWallet();draw();}return r;}
 const price=c=>c?c+' 🪙':'free';
 const kc=n=>{n=+n||0;return n>=1000000?(n/1000000)+'m':n>=1000?(n/1000)+'k':''+n;};
@@ -415,7 +416,7 @@ const VIEWS={
   const bp=r.bondPrices||{love:100000,friend:80000,brother:80000}, gm=r.gifts||{chance:5,mults:[5,10]};
   const lv=r.levels||{};
   s+='<b>🎉 Seasonal shelf</b><div class="small">'+(r.season&&r.season.on?('On: '+esc(r.season.label)+' · '+(r.season.gifts||[]).map(g=>esc(g.name)+' '+g.cost).join(', ')):'Off')+'</div><div class="row"><input id="sln" placeholder="label, e.g. رمضان" value="'+esc((r.season||{}).label||'')+'"><input id="slg" placeholder="name:cost, name:cost" value="'+((r.season&&r.season.gifts)||[]).map(g=>g.name+':'+g.cost).join(', ')+'"></div><div class="row"><button onclick="act(\'season\')">Save shelf</button><button class="sec" onclick="act(\'seasonoff\')">Turn off</button></div>';
-  s+='<b>📈 Levels</b><div class="small">Ten levels per scale; level 1 is 0 and each number is the total that unlocks the next level. Support = coins given, reception = coins received, play = games played.</div>';
+  s+='<b>📈 Levels</b><div class="small">100 levels per scale; level 1 is 0 and each number is the total that unlocks the next level, so there are 99 numbers, climbing. Support = coins given, reception = coins received, play = games played.</div>';
   s+='<div class="small">Support</div><input id="lvsup" value="'+((lv.support||[]).join(','))+'"><div class="small">Reception</div><input id="lvrec" value="'+((lv.reception||[]).join(','))+'"><div class="small">Play</div><input id="lvply" value="'+((lv.play||[]).join(','))+'"><button onclick="act(\'levels\')">Save levels</button>';
   s+='<b>💞 Relationship gifts</b><div class="small">A relationship is made by sending its gift. Prices: love, friendship, brotherhood.</div><div class="row"><input id="bpl" type="number" placeholder="love" value="'+bp.love+'"><input id="bpf" type="number" placeholder="friendship" value="'+bp.friend+'"><input id="bpb" type="number" placeholder="brotherhood" value="'+bp.brother+'"><button onclick="act(\'bondprices\')">Save prices</button></div>';
   s+='<b>🎰 Gift multiplier</b><div class="small">Rarely, a gift pays the sender a multiple of its value. Chance '+gm.chance+'%, multipliers '+gm.mults.join('x / ')+'x.</div><div class="row"><input id="gmc" type="number" step="0.1" placeholder="chance %" value="'+gm.chance+'"><input id="gmm" placeholder="multipliers, e.g. 5,10" value="'+gm.mults.join(',')+'"><button onclick="act(\'giftmult\')">Save multiplier</button></div>';
