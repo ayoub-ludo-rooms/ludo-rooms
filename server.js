@@ -475,9 +475,9 @@ function ecoApi(url, b, res) {
     if (b.op === 'break') { if (!u.cp) return bad('no_partner'); const f = dbUser(u.cp); if (f) f.cp = null; u.cp = null; return ok(); }
     return bad('bad_op');
   }
-  if (A === 'giftuser') { // send a gift to any account, outside a room
+  if (A === 'giftuser') { // send a gift to any account, outside a room; sending to yourself is allowed
     const t = dbUser(b.username);
-    if (!t || t === u) return bad('user_not_found');
+    if (!t) return bad('user_not_found');
     if (blockedEither(t, u)) return bad('blocked');
     const g = findGift(b.gift);
     if (!g) return bad('no_gift');
@@ -808,7 +808,7 @@ async function api(req, res, url) {
     const g = sh ? { id: sh.id, cost: sh.cost, emoji: { theme: '🎨', frame: '🖼️', bubble: '💬' }[sh.type], item: sh, recvPct: 100 } : findGift(b.gift); const to = r.players.find(p => p.seat === b.to);
     const qty = sh ? 1 : Math.max(1, Math.min(99, parseInt(b.qty) || 1));
     if (!u || !me.user || me.user.toLowerCase() !== u.username.toLowerCase()) return send(res, 403, { error: 'login_required' });
-    if (!g || !to || to.seat === me.seat || to.bot) return send(res, 400, { error: 'bad_target' });
+    if (!g || !to || to.bot) return send(res, 400, { error: 'bad_target' }); // a gift to your own seat is allowed
     const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
     const cost = g.cost * qty; if (u.coins < cost) return send(res, 400, { error: 'not_enough_coins' }); if (u.coins - (u.locked || 0) < cost) return send(res, 400, { error: 'stake_winnings_cannot_be_gifted' });
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);

@@ -474,10 +474,13 @@ window.act=act;
 let giftTo=null;
 function pillClickOld(seat){if(seat===S.you)return;const p=S.players.find(x=>x.seat===seat);if(p&&!p.bot){const r=prompt('Report '+p.name+'? Type a reason (Cancel = open gift menu)');if(r)api('report',{seat,reason:r});else{giftTo=seat;openGift();}}}
 async function openGift(){if(!auth)return toast('Login to send gifts');if(!ECO)await loadEco();
- const rec=(S&&S.players?S.players.filter(p=>p.user&&p.seat!==S.you&&!p.bot):[]);
+ const all=(S&&S.players?S.players.filter(p=>p.user&&!p.bot):[]);
+ const rec=all.filter(p=>p.seat!==S.you);
  if(rec.length&&!rec.find(p=>p.seat===giftTo))giftTo=rec[0].seat;
- const pick=rec.length?('<div class="pl">'+rec.map(p=>'<span class="pill" style="background:'+COL[p.seat]+';'+(p.seat===giftTo?'outline:3px solid #fff':'')+'" onclick="giftTo='+p.seat+';openGift()">'+esc(p.name)+'</span>').join('')+'</div>')
-   :('<div class="small">Nobody else is in this room yet. Type a username and the gift goes to his account.</div><input id="gu2" placeholder="username / اسم المستخدم">');
+ const meP=all.find(p=>p.seat===S.you);
+ const pick='<div class="pl">'+(meP?'<span class="pill" style="background:'+COL[meP.seat]+';'+(giftTo===meP.seat?'outline:3px solid #fff':'')+'" onclick="giftTo='+meP.seat+';openGift()">'+esc(meP.name)+' (you)</span>':'')+rec.map(p=>'<span class="pill" style="background:'+COL[p.seat]+';'+(p.seat===giftTo?'outline:3px solid #fff':'')+'" onclick="giftTo='+p.seat+';openGift()">'+esc(p.name)+'</span>').join('')+'</div>'
+   +(rec.length?'':'<div class="small">You are alone in this room. A gift to yourself is fine: you pay the price and its value lands in your own yakut. Or type a username.</div>')
+   +'<input id="gu2" placeholder="username / اسم المستخدم (اختياري)">';
  const tile=g=>'<div class="gift'+(g.kind==='mult'?' mult':'')+'" title="'+g.cost+' coins'+(g.kind==='mult'?', the receiver gets one tenth of it':', the receiver gets all of it')+'" onclick="sendGift(\''+g.id+'\')"><b>'+g.emoji+'</b>'+esc(g.name)+'<br>'+kc(g.cost)+'🪙'+(g.kind==='mult'?'<div class="mrecv">→ 1/10</div>':'')+'</div>';
  const rel=['love','friend','brother'].map(t=>'<div class="gift" title="'+esc(BOND[t].en)+'" onclick="sendBond((document.getElementById(\'gu2\')||{}).value||((S.players.find(p=>p.seat===giftTo)||{}).user||\'\'),\''+t+'\')"><b>'+BOND[t].e+'</b>'+BOND[t].ar+'<br>'+kc((ECO.bondPrices||{})[t])+'🪙</div>').join('');
  modal('🎁 Gift · 🪙 '+ECO.me.coins, pick+'<div class="grid">'+ECO.gifts.filter(g=>g.kind!=='mult'&&!g.season).map(tile).join('')+'</div>'
