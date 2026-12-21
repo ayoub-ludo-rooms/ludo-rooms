@@ -684,20 +684,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const a2 = (await post('/api/register', { username: n2, password: 'pass1234' })).auth;
     const ov = await post('/api/admin/overview', { auth: adm });
     ok('your own chair opens your profile sheet, like anyone else\'s', (()=>{const h=fs.readFileSync('index.html','utf8');return h.includes('profileCard(p.user):profile(p.seat)') && h.includes('function roomCtl(');})(), 'chairTap routes an account seat to profileCard and keeps the room controls');
-ok('each scale has 100 levels, easy first five and a 1.5M last step', (ov.levels.support || []).length === 99 && ov.levels.support[0] === 100 && ov.levels.support[4] === 4000 && ov.levels.support[98] === 21200000 && (ov.levels.support[98] - ov.levels.support[97]) === 1500000 && ov.levels.play[0] === 3 && ov.levels.play[98] === 10200, JSON.stringify({ s0: (ov.levels.support || [])[0], s10: (ov.levels.support || [])[9], s100: (ov.levels.support || [])[98], p100: (ov.levels.play || [])[98] }));
+ok('each scale has 100 levels, steps that rise every time and a 1.5M last step', (ov.levels.support || []).length === 99 && ov.levels.support[0] === 5000 && ov.levels.support[4] === 67000 && ov.levels.support[98] === 54397921 && (ov.levels.support[98] - ov.levels.support[97]) === 1500000 && ov.levels.play[0] === 2 && ov.levels.play[98] === 21755 && ov.levels.support.every((v, i) => i === 0 || (v - ov.levels.support[i - 1]) > (i === 1 ? 0 : (ov.levels.support[i - 1] - ov.levels.support[i - 2]))), JSON.stringify({ s0: (ov.levels.support || [])[0], s10: (ov.levels.support || [])[9], s100: (ov.levels.support || [])[98], p100: (ov.levels.play || [])[98] }));
     const p0 = await post('/api/profile', { auth: a1, username: n1 });
     ok('a fresh account is level 1 on all three', p0.play.level === 1 && p0.support.level === 1 && p0.reception.level === 1, JSON.stringify({ play: p0.play, sup: p0.support, rec: p0.reception }));
     await post('/api/admin/grant', { auth: adm, username: n1, coins: 5000 });
-    await post('/api/eco/giftuser', { auth: a1, username: n2, gift: 'g1000', qty: 1 }); // 1,000 given, 1,000 received
+    await post('/api/eco/giftuser', { auth: a1, username: n2, gift: 'g1000', qty: 5 }); // 5,000 given, 5,000 received
     const p1 = await post('/api/profile', { auth: a1, username: n1 });
     const p2 = await post('/api/profile', { auth: a1, username: n2 });
-    ok('1,000 given reaches support level 4 on the new scale', p1.support.level === 4 && p1.support.spent === 1000, JSON.stringify(p1.support));
-    ok('1,000 received reaches reception level 4', p2.reception.level === 4 && p2.reception.value === 1000, JSON.stringify(p2.reception));
+    ok('5,000 given reaches support level 2 on the new scale', p1.support.level === 2 && p1.support.spent === 5000, JSON.stringify(p1.support));
+    ok('5,000 received reaches reception level 2', p2.reception.level === 2 && p2.reception.value === 5000, JSON.stringify(p2.reception));
     const ladder = n => Array.from({ length: 99 }, (_, i) => (i + 1) * n);
     const lv = await post('/api/admin/levels', { auth: adm, support: ladder(50), reception: ladder(50), play: ladder(1) });
     ok('the owner can change a scale', lv.ok === true && lv.levels.support[0] === 50 && lv.levels.support.length === 99, JSON.stringify((lv.levels || {}).support && (lv.levels.support || []).slice(0, 3)));
     const p3 = await post('/api/profile', { auth: a1, username: n1 });
-    ok('the badge follows the new scale', p3.support.level === 21, p3.support.level);
+    ok('the badge follows the new scale', p3.support.level === 100, p3.support.level);
     const bad = await post('/api/admin/levels', { auth: adm, support: Array.from({ length: 99 }, (_, i) => 100 - i).join(',') });
     ok('a scale that does not climb is refused', bad.error === 'levels_must_climb', JSON.stringify(bad));
     const short = await post('/api/admin/levels', { auth: adm, play: '10,50' });
@@ -756,10 +756,10 @@ ok('each scale has 100 levels, easy first five and a 1.5M last step', (ov.levels
     const q1 = await post('/api/profile', { auth: a1, username: n1 });
     await post('/api/eco/giftuser', { auth: a1, username: n1, gift: 'g100', qty: 1 });
     const q2 = await post('/api/profile', { auth: a1, username: n1 });
-    ok('the first self-gift moves support and reception', q1.support.spent === 100 && q1.reception.value === 100 && q1.support.level > 1, JSON.stringify({ sup: q1.support, rec: q1.reception }));
+    ok('the first self-gift moves support and reception', q1.support.spent === 100 && q1.reception.value === 100, JSON.stringify({ sup: q1.support, rec: q1.reception }));
     ok('the second self-gift moves them again', q2.support.spent === 200 && q2.reception.value === 200, JSON.stringify({ sup: q2.support, rec: q2.reception }));
     ok('the totals started at zero and climbed, not stuck', q0.support.spent === 0 && q2.support.spent > q1.support.spent, [q0.support.spent, q1.support.spent, q2.support.spent].join(' -> '));
-    await post('/api/eco/giftuser', { auth: a1, username: n1, gift: 'g1000', qty: 1 }); // 1,200 total
+    await post('/api/eco/giftuser', { auth: a1, username: n1, gift: 'g1000', qty: 5 }); // 5,200 total, past the 5,000 step
     const q3 = await post('/api/profile', { auth: a1, username: n1 });
     ok('crossing a threshold moves the level', q3.support.level > q2.support.level, q2.support.level + ' -> ' + q3.support.level);
   }
