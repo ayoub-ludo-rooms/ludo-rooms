@@ -22,6 +22,9 @@ canvas{width:100%;height:auto;background:#fff;border-radius:12px;touch-action:ma
 .gift .mrecv{font-size:10px;color:#ffd54f}
 .lvbadge{font-size:9px;padding:0 3px;border-radius:6px;color:#fff;margin-inline-start:3px;font-weight:700}
 #toast{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#000c;padding:8px 14px;border-radius:20px;z-index:20;display:none}
+#gfx{position:fixed;top:6px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:16;pointer-events:none}
+.gfxband{background:#000000c9;border:1px solid #ffd54f88;border-radius:20px;padding:5px 12px;font-size:13px;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .3s;animation:gfxin .25s ease-out}
+@keyframes gfxin{0%{transform:translateY(-10px);opacity:0}100%{transform:none;opacity:1}}
 .fly{position:fixed;font-size:44px;z-index:15;pointer-events:none;animation:fly 2.2s ease-out forwards}@keyframes fly{0%{transform:translateY(0) scale(.5);opacity:0}15%{opacity:1}100%{transform:translateY(-70vh) scale(1.4) rotate(20deg);opacity:0}}
 .bigfx{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:16;pointer-events:none;animation:big 3s ease-out forwards;font-size:30px;text-shadow:0 0 12px #000}.bigfx span{font-size:150px}@keyframes big{0%{transform:scale(.2);opacity:0}20%{transform:scale(1.1);opacity:1}80%{opacity:1}100%{transform:scale(1.3);opacity:0}}
 .pill .lv{font-size:11px;background:#0006;border-radius:8px;padding:0 4px;margin-inline-start:4px}
@@ -494,9 +497,16 @@ async function sendGift(id){const typed=(document.getElementById('gu2')||{}).val
  const r=await api('gift',{to:giftTo,gift:id,qty:+(document.getElementById('gq')||{value:1}).value});if(r.error)toast('⚠ '+r.error);else{closeModal();loadEco();}}
 window.sendGift=sendGift;$('giftbtn').onclick=openGift;
 function chEl(seat){const p=S&&S.players.find(x=>x.seat===seat);return p&&p.chair!=null?document.getElementById('ch'+p.chair):null}
+function giftBanner(g){const f=S&&S.players.find(p=>p.seat===g.from),t=S&&S.players.find(p=>p.seat===g.to);
+ let box=document.getElementById('gfx');if(!box){box=document.createElement('div');box.id='gfx';document.body.appendChild(box);}
+ const line=document.createElement('div');line.className='gfxband';
+ line.innerHTML='<b>'+g.emoji+'</b> '+esc(f?f.name:'?')+' sent '+esc(g.giftName||'a gift')+(g.qty>1?' x'+g.qty:'')+' to '+esc(t?t.name:'?')+(g.jackpot?' · <span style="color:#ffd54f">🎰 x'+g.mult+' +'+g.jackpot+'🪙</span>':'');
+ box.appendChild(line);
+ while(box.children.length>3)box.removeChild(box.firstChild); // a busy room never piles up: the oldest leaves
+ setTimeout(()=>{line.style.opacity='0';setTimeout(()=>line.remove(),300);},3600);}
 function giftFx(g){const f=S&&S.players.find(p=>p.seat===g.from),t=S&&S.players.find(p=>p.seat===g.to);
- if(g.big){const d=document.createElement('div');d.className='bigfx';d.innerHTML=`<span>${g.emoji}</span>${esc(f?f.name:'')} → ${esc(t?t.name:'')}`;document.body.appendChild(d);setTimeout(()=>d.remove(),3000);}
- const a=chEl(g.from)||$('bar'),b=chEl(g.to);if(!b||!a.getBoundingClientRect){if(g.big)return;for(let i=0;i<Math.min(g.qty,12);i++){const d=document.createElement('div');d.className='fly';d.textContent=g.emoji;d.style.left=(10+Math.random()*80)+'vw';d.style.bottom='10vh';d.style.animationDelay=(i*.12)+'s';document.body.appendChild(d);setTimeout(()=>d.remove(),2600+i*120);}return;}
+ giftBanner(g); // the announcement names the sender, the gift and the receiver, and never covers a seat
+ const a=chEl(g.from)||$('bar'),b=chEl(g.to);if(!b||!a.getBoundingClientRect){for(let i=0;i<Math.min(g.qty,8);i++){const d=document.createElement('div');d.className='fly';d.textContent=g.emoji;d.style.left=(10+Math.random()*80)+'vw';d.style.bottom='10vh';d.style.animationDelay=(i*.12)+'s';document.body.appendChild(d);setTimeout(()=>d.remove(),2600+i*120);}return;}
  const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();
  for(let i=0;i<Math.min(g.qty,10);i++){const d=document.createElement('div');d.textContent=g.emoji;d.style.cssText='position:fixed;z-index:18;pointer-events:none;font-size:34px;left:'+(ra.left+ra.width/2-17)+'px;top:'+(ra.top+ra.height/2-17)+'px';document.body.appendChild(d);
   const dx=rb.left+rb.width/2-(ra.left+ra.width/2),dy=rb.top+rb.height/2-(ra.top+ra.height/2);

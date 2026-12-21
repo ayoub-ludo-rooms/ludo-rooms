@@ -814,9 +814,9 @@ async function api(req, res, url) {
     u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
     E.fix(u); if (ru) { E.ensure(ru); const rv = Math.floor(cost * (g.recvPct || 100) / 100); ru.yakut += rv; noteGift(ru, u, g.id, rv); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
     const jp = rollJackpot(cost); let jackpot = 0, jmult = 0; if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; jmult = jp.mult; } save();
-    const ev = { from: me.seat, to: to.seat, gift: g.id, emoji: g.emoji, qty, big: cost >= 1000, jackpot, mult: jmult };
+    const ev = { from: me.seat, to: to.seat, gift: g.id, giftName: g.name || g.id, emoji: g.emoji, qty, big: cost >= 1000, jackpot, mult: jmult };
     emit(r, 'gift', ev);
-    r.chat.push({ name: '🎁', seat: me.seat, text: me.name + ' → ' + to.name + ': ' + g.emoji + (sh ? ' ' + sh.name : ' x' + qty), at: Date.now(), sys: true });
+    r.chat.push({ name: '🎁', seat: me.seat, text: me.name + ' sent ' + (sh ? sh.name : (g.name || 'a gift')) + (qty > 1 ? ' x' + qty : '') + ' to ' + to.name + (jackpot ? ' · 🎰 x' + jmult : ''), at: Date.now(), sys: true });
     emit(r, 'coins', String(u.coins), me.token);
   }
   else if (url === '/api/report') { db.reports.push({ at: Date.now(), room: r.code, by: me.name, target: (r.players.find(p => p.seat === b.seat) || {}).name, reason: String(b.reason || '').slice(0, 200), chat: r.chat.slice(-10) }); save(); }
