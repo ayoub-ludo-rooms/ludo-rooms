@@ -767,6 +767,22 @@ ok('each scale has 100 levels, steps that rise every time and a 1.5M last step',
     ok('crossing a threshold moves the level', q3.support.level > q2.support.level, q2.support.level + ' -> ' + q3.support.level);
   }
 
+  {
+    // ---- a second server with the gate on: a phone keyboard capitalizes and adds spaces ----
+    const { spawn: spawn2 } = require('child_process');
+    const gport = PORT + 7;
+    const gp = spawn2(process.execPath, ['server.js'], { cwd: __dirname, env: Object.assign({}, process.env, { PORT: String(gport), DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ludo-gate-')), SITE_ACCESS_CODE: 'Test-Code-42' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    await new Promise((res, rej) => { let o = ''; const t = setTimeout(() => rej(new Error('gate server timeout')), 15000); gp.stdout.on('data', d => { o += d.toString(); if (o.includes('Ludo Rooms on')) { clearTimeout(t); res(); } }); gp.stderr.on('data', d => { o += d.toString(); }); });
+    const gbase = 'http://127.0.0.1:' + gport;
+    const gpost = async c => { const r = await fetch(gbase + '/api/gate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: c }) }); return r.status; };
+    ok('the gate takes the code when a phone capitalizes it and adds a space', (await gpost('Test-code-42 ')) === 200, 'capitalized + trailing space');
+    ok('the gate takes the code with a dash typed as a space', (await gpost('test code 42')) === 200, 'spaces instead of dashes');
+    ok('the gate still refuses a wrong code', (await gpost('nope')) === 403, 'wrong code');
+    const page = await fetch(gbase + '/');
+    ok('and serves no page without the code', page.status === 401, page.status);
+    gp.kill();
+  }
+
   await stopServer(srv);
   console.log((fails ? 'FAILED ' + fails : 'ALL PASS') + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's | storage: ' + (process.env.DATABASE_URL ? 'postgres' : 'file'));
   process.exit(fails ? 1 : 0);
