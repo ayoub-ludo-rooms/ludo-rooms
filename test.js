@@ -377,6 +377,74 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const names = [].concat(topAfterDel.charm, topAfterDel.wealth, topAfterDel.coins).map(x => x.username);
   ok('the deleted account disappears from the leaderboards', !names.includes(uname2), JSON.stringify(names));
 
+  // ---- agent wallets, settlements, and the owner's coin supply cap ----
+  {
+  const adminC = (await post('/api/auth/test', { admin: true })).auth;
+  const rnd = Math.floor(Math.random() * 1e6);
+  const agName = 'agt' + rnd, buyName = 'buy' + rnd;
+  const agA = (await post('/api/register', { username: agName, password: 'pass1234' })).auth;
+  const buyA = (await post('/api/register', { username: buyName, password: 'pass1234' })).auth;
+  await post('/api/eco/agentapply', { auth: agA, contact: 'whatsapp +212600000000' });
+  const appr = await post('/api/admin/agent', { auth: adminC, username: agName, approve: true });
+  ok('the owner approves an agent', appr.ok === true, JSON.stringify(appr));
+  const agView0 = await post('/api/eco/agents', { auth: agA });
+  ok('a new agent wallet starts empty', agView0.history && agView0.history.wallet === 0, JSON.stringify(agView0.mine));
+  const emptySell = await post('/api/eco/transfer', { auth: agA, to: buyName, coins: 100 });
+  ok('an empty wallet cannot sell coins, even with playing coins on the account', emptySell.error === 'not_enough_wallet_coins', JSON.stringify(emptySell));
+  const notAdmin = await post('/api/admin/settle', { auth: agA, agent: agName, currency: 'MAD', amount: 100, coins: 1000 });
+  ok('an agent cannot record his own settlement', notAdmin.error === 'not_admin', JSON.stringify(notAdmin));
+  const badCur = await post('/api/admin/settle', { auth: adminC, agent: agName, currency: 'EUR', amount: 10, coins: 100 });
+  ok('only MAD or USD settlements are accepted', badCur.error === 'bad_currency', JSON.stringify(badCur));
+  const badCoins = await post('/api/admin/settle', { auth: adminC, agent: agName, currency: 'MAD', amount: 10, coins: 0 });
+  ok('a settlement must credit at least one coin', badCoins.error === 'bad_coins', JSON.stringify(badCoins));
+  const badAmount = await post('/api/admin/settle', { auth: adminC, agent: agName, currency: 'MAD', amount: 0, coins: 100 });
+  ok('a settlement must record money actually paid', badAmount.error === 'bad_amount', JSON.stringify(badAmount));
+  const notAgent = await post('/api/admin/settle', { auth: adminC, agent: buyName, currency: 'MAD', amount: 10, coins: 100 });
+  ok('a settlement only goes to an approved agent', notAgent.error === 'not_an_agent', JSON.stringify(notAgent));
+  const setA = await post('/api/admin/settle', { auth: adminC, agent: agName, currency: 'MAD', amount: 250, coins: 5000, ref: 'BMCE-7781' });
+  ok('the owner records a MAD settlement and the wallet is credited', setA.ok === true && setA.wallet === 5000, JSON.stringify(setA));
+  const setB = await post('/api/admin/settle', { auth: adminC, agent: agName, currency: 'USD', amount: 20, coins: 2000, ref: 'PP-991' });
+  ok('a PayPal settlement in USD adds to the same wallet', setB.ok === true && setB.wallet === 7000, JSON.stringify(setB));
+  const sell = await post('/api/eco/transfer', { auth: agA, to: buyName, coins: 1500 });
+  ok('an agent sells coins to a player from the wallet', sell.ok === true, JSON.stringify(sell));
+  const agView1 = await post('/api/eco/agents', { auth: agA });
+  ok('the sale left the wallet', agView1.history.wallet === 5500, agView1.history.wallet);
+  ok('the agent sees his own settlements and sales', agView1.history.settlements.length === 2 && agView1.history.transfers.length === 1, JSON.stringify(agView1.history));
+  const buyMe = (await post('/api/eco/me', { auth: buyA })).me;
+  ok('the buyer received the coins', buyMe.coins >= 1500, buyMe.coins);
+  const overSell = await post('/api/eco/transfer', { auth: agA, to: buyName, coins: 99999 });
+  ok('the wallet cannot be overdrawn', overSell.error === 'not_enough_wallet_coins', JSON.stringify(overSell));
+  const ov = await post('/api/admin/overview', { auth: adminC });
+  const row = (ov.agents || []).find(a => a.username.toLowerCase() === agName.toLowerCase());
+  ok('the owner sees wallet, money received in both currencies, and coins sold', row && row.wallet === 5500 && row.coinsSettled === 7000 && row.paidMAD === 250 && row.paidUSD === 20 && row.coinsSold === 1500, JSON.stringify(row));
+  ok('the settlement ledger is visible to the owner', (ov.settlements || []).filter(x => x.agent === agName).length === 2, JSON.stringify((ov.settlements || []).length));
+  ok('every agent-to-player transfer is logged for the owner', (ov.transfers || []).some(x => x.from === agName && x.to === buyName && x.coins === 1500), JSON.stringify((ov.transfers || []).slice(-3)));
+  const un1 = await post('/api/admin/unsettle', { auth: adminC, id: setB.settlement.id });
+  ok('a settlement recorded by mistake can be reversed', un1.ok === true && un1.wallet === 3500, JSON.stringify(un1));
+  const un2 = await post('/api/admin/unsettle', { auth: adminC, id: setB.settlement.id });
+  ok('a reversed settlement cannot be reversed twice', un2.error === 'already_reversed', JSON.stringify(un2));
+  // coin supply cap
+  const cap0 = await post('/api/admin/cap', { auth: adminC, cap: '' });
+  ok('the cap ships empty: no limit', cap0.ok === true && cap0.supply.cap === null, JSON.stringify(cap0.supply));
+  const capSet = await post('/api/admin/cap', { auth: adminC, cap: cap0.supply.issued + 100 });
+  ok('the owner sets a cap and sees what is left', capSet.ok === true && capSet.supply.remaining === 100, JSON.stringify(capSet.supply));
+  const overCap = await post('/api/admin/grant', { auth: adminC, username: uname, coins: 101 });
+  ok('creating coins past the cap is refused', overCap.error === 'coin_cap_reached', JSON.stringify(overCap));
+  const atCap = await post('/api/admin/grant', { auth: adminC, username: uname, coins: 100 });
+  ok('creating coins up to the cap is allowed', atCap.ok === true, JSON.stringify(atCap));
+  const ovCap = await post('/api/admin/overview', { auth: adminC });
+  ok('the panel shows issued and remaining', ovCap.supply.remaining === 0 && ovCap.supply.cap === capSet.supply.cap, JSON.stringify(ovCap.supply));
+  const settleCapped = await post('/api/admin/settle', { auth: adminC, agent: agName, currency: 'MAD', amount: 50, coins: 500 });
+  ok('a settlement that would break the cap is refused', settleCapped.error === 'coin_cap_reached', JSON.stringify(settleCapped));
+  const regCapped = await post('/api/register', { username: 'cap' + rnd, password: 'pass1234' });
+  ok('a new account cannot be created past the cap (its welcome coins are minted)', regCapped.error === 'coin_cap_reached', JSON.stringify(regCapped));
+  const capClear = await post('/api/admin/cap', { auth: adminC, cap: '' });
+  ok('the cap can be cleared again', capClear.ok === true && capClear.supply.cap === null, JSON.stringify(capClear.supply));
+  const regFree = await post('/api/register', { username: 'cap' + rnd, password: 'pass1234' });
+  ok('with no cap, accounts are created again', !!regFree.auth, JSON.stringify(regFree));
+
+  }
+
   await stopServer(srv);
   console.log((fails ? 'FAILED ' + fails : 'ALL PASS') + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's | storage: ' + (process.env.DATABASE_URL ? 'postgres' : 'file'));
   process.exit(fails ? 1 : 0);

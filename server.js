@@ -17,7 +17,7 @@ const cookieVal = req => { const m = (req.headers.cookie || '').match(/(?:^|;\s*
 const hasAccess = req => !ACCESS_CODE || cookieVal(req) === ACCESS_TOKEN;
 const GATE_HTML = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ludo Rooms</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100%) fixed;color:#fff;font-family:system-ui,Arial,sans-serif}.c{background:#2a1f4a;border-radius:18px;padding:22px;max-width:380px;width:92%;box-shadow:0 10px 30px #0008}h1{font-size:20px;margin:0 0 6px}p{opacity:.75;font-size:14px;margin:0 0 14px}input{width:100%;padding:12px;border-radius:10px;border:0;font-size:18px;letter-spacing:3px;text-align:center}button{width:100%;margin-top:10px;padding:12px;border-radius:10px;border:0;background:#7c4dff;color:#fff;font-size:16px;font-weight:700}#m{min-height:20px;margin-top:10px;font-size:14px;text-align:center}</style></head><body><div class="c"><h1>🎲 Ludo Rooms</h1><p>هذه نسخة تجريبية خاصة. دخّل كود الدخول.<br>Private demo. Enter the access code.</p><input id="c" autocomplete="off" inputmode="text" placeholder="access code"><button id="b">دخول / Enter</button><div id="m"></div></div><script>document.getElementById('b').onclick=async function(){var m=document.getElementById('m');m.textContent='...';var r=await fetch('/api/gate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:document.getElementById('c').value})});if(r.ok){location.reload();}else{m.textContent='كود خاطئ / Wrong code';m.style.color='#ff8a80';}};document.getElementById('c').addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('b').click();});</script></body></html>`;
 const SEAT_ORDER = [0, 2, 1, 3]; // 2 players sit opposite
-let db = { users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], reports: [], house: 0 };
+let db = { users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], settlements: [], reports: [], house: 0 };
 let saveT = null; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { store.save(db, rooms, roomData); } catch (e) { console.error('save failed', e.message); } }, 300); };
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 db.reports = db.reports || [];
@@ -91,8 +91,8 @@ function doMove(r, p, piece) {
 }
 function awardGame(r) {
   const accts = gp(r).filter(p => p.user && dbUser(p.user)); if (accts.length < 2 || r.awarded) return; r.awarded = true;
-  for (const p of accts) { const u = E.ensure(dbUser(p.user)); u.stats.played++; u.tasks.played++; E.addXp(u, 10); u.coins += 10;
-    if (r.winners[0] === p.seat) { u.stats.won++; u.tasks.won++; u.coins += 50; E.addXp(u, 30); } E.medals(u); }
+  for (const p of accts) { const u = E.ensure(dbUser(p.user)); u.stats.played++; u.tasks.played++; E.addXp(u, 10); mintTo(u, 10);
+    if (r.winners[0] === p.seat) { u.stats.won++; u.tasks.won++; mintTo(u, 50); E.addXp(u, 30); } E.medals(u); }
   save();
 }
 function nextDom(r) {
@@ -189,7 +189,7 @@ function creditInvite(acct, ref) {
   if (!inv || inv === u || inv.banned) return;
   if (Date.now() - (u.created || 0) > 30 * 864e5) return; // only accounts that are still new
   u.invitedBy = inv.username;
-  E.ensure(inv).coins += 100;
+  mintTo(inv, 100);
   (db.invites = db.invites || []).push({ at: Date.now(), inviter: inv.username, invited: u.username });
   save();
 }
@@ -207,7 +207,30 @@ const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'applic
 
 
 // Idempotent: a paid order credits coins exactly once. Call only after a provider-verified payment (webhook) or in test mode.
-function creditOrder(o) { if (o.status === 'paid') return 0; const u = dbUser(o.user); if (!u) return 0; E.ensure(u).coins += o.coins; o.status = 'paid'; o.paidAt = Date.now(); save(); return o.coins; }
+function creditOrder(o) { if (o.status === 'paid') return 0; const u = dbUser(o.user); if (!u) return 0; if (!mintTo(u, o.coins)) return 0; o.status = 'paid'; o.paidAt = Date.now(); save(); return o.coins; }
+// Agent wallets. A wallet is a resale stock of coins, never a playing balance.
+// It starts at 0 and the ONLY thing that ever adds to it is the owner recording a
+// settlement he received from that agent (Moroccan agents pay him by bank transfer,
+// agents abroad by PayPal). Selling coins to a player spends from the wallet.
+function agentSummary() {
+  const S = db.settlements || [], T = db.transfers || [];
+  return Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved').map(x => {
+    const mine = S.filter(s => s.agent === x.username.toLowerCase() && !s.reversed);
+    const sold = T.filter(t => String(t.from).toLowerCase() === x.username.toLowerCase());
+    const sum = (a, f) => Math.round(a.reduce((n, s) => n + f(s), 0) * 100) / 100;
+    return { username: x.username, contact: x.agent.contact, wallet: x.wallet || 0, banned: !!x.banned,
+      coinsSettled: mine.reduce((n, s) => n + s.coins, 0), paidMAD: sum(mine.filter(s => s.currency === 'MAD'), s => s.amount), paidUSD: sum(mine.filter(s => s.currency === 'USD'), s => s.amount),
+      coinsSold: sold.reduce((n, t) => n + t.coins, 0), settlements: mine.length, transfers: sold.length };
+  });
+}
+// Coin supply. The owner sets a ceiling on how many coins can ever be created; while it is
+// empty there is no limit. Every place that creates coins from nothing mints through
+// mintTo, so nothing can slip past the ceiling. Moving coins between accounts (stakes,
+// winnings, gifts, sales) creates nothing and is not counted.
+const supply = () => (db.supply = db.supply || { cap: null, issued: 0 });
+function mintLeft() { const s = supply(); return (s.cap === null || s.cap === undefined) ? Infinity : Math.max(0, s.cap - (s.issued || 0)); }
+function mintTo(u, n, field) { n = Math.floor(n) || 0; if (n <= 0) return true; if (!u) return false; const s = supply(); if ((s.issued || 0) + n > (s.cap === null || s.cap === undefined ? Infinity : s.cap)) return false; E.ensure(u); if (field === 'wallet') u.wallet += n; else u.coins += n; s.issued = (s.issued || 0) + n; return true; }
+function supplyInfo() { const s = supply(), left = mintLeft(); return { cap: (s.cap === null || s.cap === undefined) ? null : s.cap, issued: s.issued || 0, remaining: left === Infinity ? null : left }; }
 function ecoApi(url, b, res) {
   const u = userOf(b.auth); if (!u) return send(res, 403, { error: 'not_logged_in' });
   const A = url.split('/')[3]; const ok = extra => { E.fix(u); save(); return send(res, 200, Object.assign({ ok: true, me: E.me(u) }, extra || {})); };
@@ -217,10 +240,35 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.username);
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size, playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+    if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
+      const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
+      const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
+      const amount = Math.round((+b.amount || 0) * 100) / 100; if (!(amount > 0)) return bad('bad_amount');
+      const coins = Math.floor(+b.coins); if (!(coins >= 1) || coins > 1e9) return bad('bad_coins');
+      E.ensure(a);
+      const s = { id: 'st' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), at: Date.now(), agent: a.username, currency: cur, amount, coins, ref: String(b.ref || '').trim().slice(0, 80), note: String(b.note || '').trim().slice(0, 200), by: u.username, reversed: false };
+      if (!mintTo(a, coins, 'wallet')) return bad('coin_cap_reached');
+      (db.settlements = db.settlements || []).push(s); save();
+      return send(res, 200, { ok: true, settlement: s, wallet: a.wallet, supply: supplyInfo() });
+    }
+    if (A === 'unsettle') { // reverses a settlement recorded by mistake; refused if the coins were already sold
+      const s = (db.settlements || []).find(x => x.id === String(b.id || '')); if (!s) return bad('not_found'); if (s.reversed) return bad('already_reversed');
+      const a = dbUser(s.agent); if (!a) return bad('user_not_found'); E.ensure(a);
+      if (a.wallet < s.coins) return bad('wallet_too_low');
+      a.wallet -= s.coins; const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) - s.coins); // the reversed coins are destroyed, so they leave the issued count too
+      s.reversed = true; s.reversedAt = Date.now(); s.reversedBy = u.username; save();
+      return send(res, 200, { ok: true, settlement: s, wallet: a.wallet });
+    }
+    if (A === 'cap') { // the owner's ceiling on coins ever created; empty means no limit
+      const s = supply(), raw = b.cap;
+      if (raw === null || raw === undefined || String(raw).trim() === '') { s.cap = null; save(); return send(res, 200, { ok: true, supply: supplyInfo() }); }
+      const n = Math.floor(+raw); if (!(n >= 0) || n > 1e12) return bad('bad_cap');
+      s.cap = n; save(); return send(res, 200, { ok: true, supply: supplyInfo() });
+    }
     if (!t && A !== 'dismiss') return bad('user_not_found');
     if (A === 'ban') { t.banned = !!b.on; if (b.on) for (const k of Object.keys(db.sessions)) if (db.sessions[k] === t.username.toLowerCase()) delete db.sessions[k]; save(); return send(res, 200, { ok: true }); }
-    if (A === 'grant') { E.ensure(t); t.coins += Math.max(-1e6, Math.min(1e6, parseInt(b.coins) || 0)); save(); return send(res, 200, { ok: true, coins: t.coins }); }
+    if (A === 'grant') { E.ensure(t); const n = Math.max(-1e6, Math.min(1e6, parseInt(b.coins) || 0)); if (n > 0 && !mintTo(t, n)) return bad('coin_cap_reached'); if (n < 0) { t.coins += n; const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) + n); } save(); return send(res, 200, { ok: true, coins: t.coins, supply: supplyInfo() }); }
     if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; save(); return send(res, 200, { ok: true }); }
     if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
     if (A === 'deluser') { // removes the account, its sessions, its room seats, and every reference to it
@@ -243,9 +291,9 @@ function ecoApi(url, b, res) {
   if (A === 'daily') {
     if (u.lastDaily === E.day()) return bad('already_claimed');
     const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); u.streak = u.lastDaily === y ? u.streak + 1 : 1; u.lastDaily = E.day();
-    const v = E.vipLvl(u), reward = Math.round((50 + Math.min(u.streak, 7) * 10) * (1 + 0.5 * v)); u.coins += reward; E.addXp(u, 5); return ok({ reward });
+    const v = E.vipLvl(u), reward = Math.round((50 + Math.min(u.streak, 7) * 10) * (1 + 0.5 * v)); if (!mintTo(u, reward)) return bad('coin_cap_reached'); E.addXp(u, 5); return ok({ reward });
   }
-  if (A === 'task') { const t = E.TASKS.find(x => x.id === b.task); if (!t || u.tasks.claimed.includes(t.id) || u.tasks[t.key] < t.need) return bad('not_ready'); u.tasks.claimed.push(t.id); u.coins += t.reward; return ok({ reward: t.reward }); }
+  if (A === 'task') { const t = E.TASKS.find(x => x.id === b.task); if (!t || u.tasks.claimed.includes(t.id) || u.tasks[t.key] < t.need) return bad('not_ready'); u.tasks.claimed.push(t.id); if (!mintTo(u, t.reward)) return bad('coin_cap_reached'); return ok({ reward: t.reward }); }
   if (A === 'buy') { const it = E.SHOP.find(x => x.id === b.item); if (!it) return bad('no_item'); if (u.inv.includes(it.id)) return bad('owned'); if (u.coins < it.cost) return bad('not_enough_coins'); u.coins -= it.cost; u.wealth += it.cost; u.inv.push(it.id); return ok(); }
   if (A === 'equip') { const it = E.SHOP.find(x => x.id === b.item); const type = it ? it.type : b.type; if (!['theme', 'frame', 'bubble'].includes(type)) return bad('bad_type');
     if (it && !u.inv.includes(it.id)) return bad('not_owned'); u.eq[type] = it ? it.id : null; if (type === 'theme' && !it) u.eq.theme = 'theme_classic'; return ok(); }
@@ -294,7 +342,9 @@ function ecoApi(url, b, res) {
     const by = k => all.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0)).slice(0, 10).map(x => ({ username: x.username, avatar: x.avatar, value: x[k] || 0 }));
     return send(res, 200, { charm: by('charm'), wealth: by('wealth'), coins: by('coins') });
   }
-  if (A === 'agents') return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent || null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1' });
+  if (A === 'agents') { const key = u.username.toLowerCase(); const approved = u.agent && u.agent.status === 'approved';
+    return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent ? Object.assign({}, u.agent, { wallet: u.wallet || 0 }) : null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1',
+      history: approved ? { wallet: u.wallet || 0, settlements: (db.settlements || []).filter(s => String(s.agent).toLowerCase() === key).slice(-20).reverse(), transfers: (db.transfers || []).filter(s => String(s.from).toLowerCase() === key).slice(-20).reverse() } : null }); }
   if (A === 'exchange') { // OFF by default. Gift earnings (diamonds) only, never coins or stake winnings. Cash is settled outside the app.
     if (process.env.ALLOW_DIAMOND_EXCHANGE !== '1') return bad('exchange_disabled');
     const t = dbUser(b.agent), n = Math.floor(+b.diamonds); if (!t || !t.agent || t.agent.status !== 'approved' || t === u) return bad('bad_target'); if (!(n >= 1) || u.diamonds < n) return bad('not_enough_diamonds');
@@ -305,7 +355,12 @@ function ecoApi(url, b, res) {
     const t = dbUser(b.to), n = Math.floor(+b.coins); const isAgent = x => x.agent && x.agent.status === 'approved';
     if (!t || t === u) return bad('bad_target'); if (!(n >= 1)) return bad('bad_amount');
     if (!isAgent(u)) return bad('agents_only');
-    if (u.coins - (u.locked || 0) < n) return bad('not_enough_coins'); E.ensure(t); u.coins -= n; t.coins += n; E.fix(u); (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n }); return ok();
+    // Paid for out of the agent's wallet, never out of his playing balance: a wallet only
+    // ever holds coins the owner recorded a settlement for.
+    if ((u.wallet || 0) < n) return bad('not_enough_wallet_coins');
+    E.ensure(t); u.wallet -= n; t.coins += n; E.fix(u);
+    (db.transfers = db.transfers || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n, walletAfter: u.wallet, by: 'agent' });
+    save(); return ok();
   }
   if (A === 'checkout') { // creates a pending order; a payment provider must confirm it. Nothing is charged here.
     const pk = E.PACKS.find(x => x.id === b.pack); if (!pk) return bad('no_pack');
@@ -400,7 +455,8 @@ async function api(req, res, url) {
     const key = un.toLowerCase(); let u = db.users[key];
     if (url === '/api/register') {
       if (u) return send(res, 400, { error: 'username_taken' });
-      const salt = rid(8); u = db.users[key] = { username: un, salt, pw: hash(pw, salt), avatar: String(b.avatar || '🙂').slice(0, 4), friends: [], created: Date.now() }; E.ensure(u);
+      const salt = rid(8); u = db.users[key] = { username: un, salt, pw: hash(pw, salt), avatar: String(b.avatar || '🙂').slice(0, 4), friends: [], created: Date.now() }; E.ensure(u); u.coins = 0;
+      if (!mintTo(u, 500)) { delete db.users[key]; return send(res, 400, { error: 'coin_cap_reached' }); } // the 500 welcome coins are minted too
     } else if (!u || !u.pw || hash(pw, u.salt) !== u.pw) return send(res, 403, { error: 'wrong_login' });
     else if (u.banned) return send(res, 403, { error: 'banned' });
     const tok = rid(16); db.sessions[tok] = key; save();
@@ -684,7 +740,10 @@ async function boot() {
   try {
     backend = await store.init();
     const snap = await store.load();
-    db = Object.assign({ users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], reports: [], house: 0 }, snap.db);
+    db = Object.assign({ users: {}, sessions: {}, orders: [], transfers: [], exchanges: [], settlements: [], reports: [], house: 0 }, snap.db);
+    // First boot after the supply cap shipped: start the counter from the coins that already exist,
+    // so the owner's "issued" figure is true from day one instead of starting at zero.
+    if (!db.supply) db.supply = { cap: null, issued: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0) };
     for (const d of snap.rooms) { try { const r = reviveRoom(d); rooms.set(r.code, r); } catch (e) { console.error('room restore failed', e.message); } }
     // A game in progress gets a grace window: everyone is treated as present for one turn,
     // and the bots keep the game moving if nobody comes back.

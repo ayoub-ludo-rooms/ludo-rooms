@@ -44,6 +44,7 @@ function ensure(u) {
   if (u.coins === undefined) Object.assign(u, { coins: 500, diamonds: 0, locked: 0, xp: 0, wealth: 0, charm: 0, streak: 0, lastDaily: '', vip: { lvl: 0, until: 0 }, medals: [], inv: ['theme_classic'], eq: { theme: 'theme_classic', frame: null, bubble: null }, cp: null, cpReq: [], banned: false });
   u.bonds = u.bonds || []; u.bondReq = u.bondReq || [];
   u.diamonds = u.diamonds || 0; u.locked = Math.min(u.locked || 0, u.coins);
+  u.wallet = Math.max(0, Math.floor(u.wallet || 0)); // agent resale stock; only the owner's recorded settlements add to it
   u.stats = u.stats || { played: 0, won: 0, giftsSent: 0, vipBought: 0 };
   u.tasks = u.tasks && u.tasks.day === day() ? u.tasks : { day: day(), played: 0, won: 0, gifts: 0, claimed: [] };
   return u;
