@@ -70,9 +70,9 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
 <div id="home" class="card">
  <div id="wallet" class="small" style="display:none"></div><div id="guest"><div id="testbox" style="display:none;background:#143d2a;border-radius:12px;padding:10px;margin-bottom:8px"><b>TEST MODE · وضع التجربة</b><div class="row"><button onclick="testEnter(false)">▶ Enter test mode<br>دخول للتجربة</button><button class="sec" onclick="testEnter(true)">🛡️ Enter as admin (test)</button></div><div class="small" style="margin-top:6px;opacity:.85">وضع التجربة: اضغط أحد الزرين، بلا كلمة سر · Test mode: tap either button above, no password needed.</div></div><div class="small">حساب / Account (اختياري / optional)</div>
   <input id="un" maxlength="16" placeholder="username"><input id="pw" type="password" placeholder="password">
-  <div class="small" style="margin-top:6px">أو سجّل بـ / Or sign up with</div><div class="row"><button class="sec" onclick="altAuth('email')">✉️ Email</button><button class="sec" onclick="altAuth('phone')">📱 Phone</button><button class="sec" onclick="altAuth('fb')">Facebook</button></div>
+  <div class="small" style="margin-top:6px">سجّل بالإيميل / Sign up with email</div><div class="row"><button class="sec" id="authemail" onclick="altAuth('email')">✉️ Email</button><button class="sec" id="authphone" style="display:none" onclick="altAuth('phone')">📱 Phone</button><button class="sec" id="authfb" style="display:none" onclick="altAuth('fb')">Facebook</button></div>
   <div class="row"><select id="av" style="flex:0 0 70px;border-radius:10px;font-size:20px"><option>🙂</option><option>😎</option><option>🦁</option><option>🐯</option><option>🦊</option><option>👑</option><option>🔥</option><option>🌙</option><option>⚡</option><option>🐉</option></select>
-  <button id="login" class="sec">Login</button><button id="register" class="sec">Register</button></div></div>
+  <button id="login" class="sec">Login</button><button id="register" class="sec" style="display:none">Register</button></div></div>
  <div id="acct" style="display:none"><div id="onlinebar" style="display:none;background:#143d2a;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:14px"></div><b id="me"></b> <span id="coinsbar" style="margin:0 8px"></span>
   <div class="row" id="ecobtns" style="margin:8px 0"><button class="sec" onclick="act('view','tasks')">📅 Daily</button><button class="sec" onclick="act('view','shop')">🛍️ Shop</button><button class="sec" onclick="act('view','bag')">🎒 Bag</button><button class="sec" onclick="act('view','vip')">👑 VIP</button><button class="sec" onclick="act('view','medals')">🏅 Medals</button><button class="sec" onclick="act('view','cp')">💞 CP</button><button class="sec" onclick="act('view','bonds')">🤝 Bonds</button><button class="sec" onclick="act('view','coins')">🪙 Buy coins</button><button class="sec" onclick="act('view','profile')">👤 Profile</button><button class="sec" onclick="act('view','gifts')">🎁 Gifts</button><button class="sec" onclick="act('view','top')">🏆 Top</button><button class="sec" onclick="act('view','agents')">🤝 Agents</button><button class="sec" id="adminbtn" style="display:none" onclick="act('view','admin')">🛡️ Admin</button></div> <button id="logout" class="sec" style="float:left;padding:4px 10px">خروج</button>
   <div class="small" style="margin-top:8px">الأصدقاء / Friends</div><div id="friends"></div>
@@ -174,7 +174,7 @@ let auth=localStorage.getItem('ludoAuth')||null;
 // invite credit: ?ref=username on any link is remembered and sent with joins
 (function(){const q=new URLSearchParams(location.search).get('ref');if(q){localStorage.setItem('ludoRef',q);}window.LUDOREF=localStorage.getItem('ludoRef')||null;})();
 const api=(u,b)=>fetch('/api/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({code,token,auth,ref:window.LUDOREF||undefined},b||{}))}).then(r=>{if(r.status===401){location.reload();return {error:'gate_required'};}return r.json();}).catch(e=>{showErr('Network/server error ('+u+'): '+e);return {error:'network_error'};});
-async function acct(){if(!auth){$('guest').style.display='block';$('acct').style.display='none';return;}
+async function acct(){authModes();if(!auth){$('guest').style.display='block';$('acct').style.display='none';return;}
  const r=await api('me');if(r.error){auth=null;localStorage.removeItem('ludoAuth');return acct();}
  $('guest').style.display='none';$('acct').style.display='block';$('me').textContent=r.avatar+' '+r.username;window.MEU=r.username;loadEco();
  const on=r.friends.filter(f=>f.online);
@@ -496,6 +496,11 @@ function pollLang(){
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600);}
 function modal(t,h){$('mt').textContent=t;$('mb').innerHTML=h;$('modal').style.display='flex';}
 function closeModal(){giftOpen=false;openProfile=null;$('modal').style.display='none';if(langT){clearInterval(langT);langT=null;api('lang/cancel',{});}}
+async function authModes(){try{const r=await api('auth/config');if(!r||r.error)return;
+ const ph=document.getElementById('authphone'), fb=document.getElementById('authfb');
+ if(ph)ph.style.display=r.phone?'inline-block':'none';
+ if(fb)fb.style.display=r.facebook?'inline-block':'none';
+}catch(e){}}
 function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`🪙 ${m.coins}${(m.winnings||0)>0?' · 🏆 '+m.winnings:''} · 🔺 ${m.yakut||0} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
 let openProfile=null;let giftOpen=false;
 async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)return;ECO=r;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;$('adminbtn').style.display=r.isAdmin?'inline-block':'none';updateWallet();draw();if((r.me.bondReq||[]).length)toast('🤝 '+r.me.bondReq.length+' relationship request(s): Bonds');if(openProfile&&document.querySelector('.modal'))profileCard(openProfile);}
@@ -523,7 +528,10 @@ const VIEWS={
  async agents(){const r=await api('eco/agents');if(r.error)return toast(r.error);const h=r.history;
   const rt=r.rates||{buyCoinsPerMAD:1000,sellCoinsPerMAD:2000,agentCoinsPerMAD:1300,buybackMarginPct:10};
   let s='<p class="small">Official rates: 1 MAD = '+rt.buyCoinsPerMAD+' coins when you buy, 1 MAD = '+rt.sellCoinsPerMAD+' coins when you sell back. Deal with an approved agent; payment is arranged with him, outside this app.</p>';
-  s+=r.agents.map(a=>'<div class="item"><span>'+a.avatar+' '+esc(a.username)+'</span><span class="small">'+esc(a.contact)+'</span></div>').join('')||'<div class="small">No agents yet</div>';
+  s+=r.agents.map(a=>'<div class="item"><span>'+a.avatar+' '+esc(a.username)+(a.parent?' <span class="small">↳ '+esc(a.parent)+'</span>':'')+'</span><span class="small">'+esc(a.contact)+'</span></div>').join('')||'<div class="small">No agents yet</div>';
+  if((r.subagents||[]).length||(r.history)){s+='<br><b>↳ My sub-agents</b>'+((r.subagents||[]).map(x=>`<div class="item"><span>${esc(x.username)} <span class="small">${esc(x.contact||'')}</span></span><span><button class="sec" onclick="subAgent('remove','${esc(x.username)}')">Remove</button></span></div>`).join('')||'<div class="small">None yet</div>');
+    s+='<div class="row"><input id="sn" placeholder="username"><input id="sc" placeholder="contact"><button onclick="subAgent(&#39;add&#39;)">Add sub-agent</button></div><div class="small">A sub-agent sells coins like you do, under your name. He cannot add agents of his own.</div>';}
+  if((r.myLog||[]).length){s+='<br><b>📜 My agent log</b>'+r.myLog.map(x=>`<div class="small">${new Date(x.at).toLocaleDateString()} · ${esc(x.by)} ${x.action} ${esc(x.target)}</div>`).join('');}
   s+='<hr>';
   if(h){s+='<b>🪙 My wallet: '+h.wallet+' coins</b><div class="small">Coins reach your wallet only when the owner records a settlement with you. Selling to players spends from the wallet, never from your playing coins.</div>';
     s+=h.settlements.length?'<b>Settlements</b>'+h.settlements.map(x=>'<div class="item"><span class="small">'+new Date(x.at).toLocaleDateString()+' · '+x.currency+' '+x.amount+(x.ref?' · '+esc(x.ref):'')+(x.reversed?' · ❌ reversed':'')+'</span><span>'+(x.reversed?'0':'+'+x.coins)+'🪙</span></div>').join(''):'';
@@ -567,8 +575,27 @@ const VIEWS={
   s+='<br><b>Recent transfers</b>'+(r.transfers.slice(-8).map(x=>'<div class="small">'+esc(x.from)+' → '+esc(x.to)+': '+x.coins+'</div>').join('')||'-');
   s+='<br><b>Reports ('+r.reports.length+')</b>'+r.reports.map((x,i)=>'<div class="item"><span>'+esc(x.by)+' → '+esc(x.target||'?')+': '+esc(x.reason)+'</span><span><button class="sec" onclick="act(\'ban\',\''+esc(x.target||'')+'\',true)">Ban</button> <button class="sec" onclick="act(\'dismiss\','+i+')">✓</button></span></div>').join('');
   s+='<br><div class="row"><input id="gu" placeholder="username"><input id="gc" placeholder="coins"><button onclick="act(\'grant\')">Grant</button></div>';
+  // ---- the agent tree: the owner adds, removes, and reads the log ----
+  const tree=(r.agents||[]).map(a=>`<div class="item"><span>${esc(a.username)}${a.parent?' <span class="small">↳ '+esc(a.parent)+'</span>':''} <span class="small">${esc(a.contact||'')}</span></span><span><button class="sec" onclick="admAgent('remove','${esc(a.username)}')">Remove</button></span></div>`).join('')||'<div class="small">No agents yet</div>';
+  s+='<br><b>🤝 Agents and sub-agents</b>'+tree;
+  s+='<div class="row"><input id="an" placeholder="username"><input id="ac" placeholder="contact"><input id="ap" placeholder="under (agent, optional)"><button onclick="admAgent(\'add\')">Add agent</button></div>';
+  s+='<div class="small">An agent you add can add sub-agents under himself. Removing an agent removes his sub-agents too.</div>';
+  s+='<br><b>📜 Agent log</b>'+((r.agentLog||[]).map(x=>`<div class="small">${new Date(x.at).toLocaleString()} · ${esc(x.by)} ${x.action==='add'?'added':(x.action==='remove'?'removed':x.action)} ${esc(x.target)}${x.parent?' under '+esc(x.parent):''}</div>`).join('')||'<div class="small">Nothing yet</div>');
   modal('🛡️ Admin',s);},
 };
+async function admAgent(op,name){
+ const n=document.getElementById('an'), c=document.getElementById('ac'), p=document.getElementById('ap');
+ if(op==='add'){const r=await api('admin/agentadd',{username:(n||{}).value,contact:(c||{}).value,parent:((p||{}).value||'').trim()||undefined});if(r.error)return toast('⚠ '+r.error);toast('✅ '+((n||{}).value)+' is an agent');}
+ else {const r=await api('admin/agentremove',{username:name});if(r.error)return toast('⚠ '+r.error);toast('✅ '+name+' removed');}
+ admin();
+}
+async function subAgent(op,name){
+ const n=document.getElementById('sn'), c=document.getElementById('sc');
+ const body=op==='add'?{action:'add',username:(n||{}).value,contact:(c||{}).value}:{action:'remove',username:name};
+ const r=await api('eco/subagent',body);if(r.error)return toast('⚠ '+r.error);
+ toast(op==='add'?'✅ added':'✅ removed');agents();
+}
+
 async function act(op,a,b2){
  if(op==='view'){if(!ECO)await loadEco();if(!ECO)return toast('Login first');return VIEWS[a]();}
  if(op==='daily'){const r=await ecoCall('daily');if(r.ok){toast('+'+r.reward+' 🪙');VIEWS.tasks();}}

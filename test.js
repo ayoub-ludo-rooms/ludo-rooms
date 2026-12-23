@@ -14,7 +14,7 @@ const ok = (name, cond, extra) => { console.log((cond ? 'PASS ' : 'FAIL ') + nam
 
 function startServer() {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: Object.assign({}, process.env, { PORT: String(PORT), DATA_DIR: DIR, BOT_MS: '10', TURN_MS: '15', NO_MOVE_MS: '20', DEV_CODES: '1', ADMIN_USERS: 'ayoub' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: Object.assign({}, process.env, { PORT: String(PORT), DATA_DIR: DIR, AUTH_USERNAME_SIGNUP: '1', BOT_MS: '10', TURN_MS: '15', NO_MOVE_MS: '20', DEV_CODES: '1', ADMIN_USERS: 'ayoub' }), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const onData = d => { out += d.toString(); if (out.includes('Ludo Rooms on')) resolve(p); };
     p.stdout.on('data', onData); p.stderr.on('data', d => { const s = d.toString(); out += s; if (!/SECURITY WARNING|deprecat/i.test(s)) process.stderr.write('[server] ' + s); });
@@ -208,6 +208,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
   ok('the card game reached a winner with an empty hand', SC && SC.status === 'finished' && SC.winners && SC.winners.length === 1, SC && ('status=' + SC.status + ' winner=' + JSON.stringify(SC.winners)));
   ok('the card pot also pays into the winnings pot', (await post('/api/eco/me', { auth })).me.winnings + (await post('/api/eco/me', { auth: ceAuth })).me.winnings >= 180, 'pots: ' + (await post('/api/eco/me', { auth })).me.winnings + ' + ' + (await post('/api/eco/me', { auth: ceAuth })).me.winnings);
+
+  // ---- the agent tree: the owner adds and removes, an agent adds sub-agents, and it is all logged ----
+  const agAdm = (await post('/api/auth/test', { admin: true })).auth;
+  const agTop = 'agt' + Math.floor(Math.random() * 1e6), agSub = 'ags' + Math.floor(Math.random() * 1e6);
+  await post('/api/register', { username: agTop, password: 'secret123' });
+  const agSubAuth = (await post('/api/register', { username: agSub, password: 'secret123' })).auth;
+  const agAdd = await post('/api/admin/agentadd', { auth: agAdm, username: agTop, contact: 'top@example.com' });
+  ok('the owner can add an agent directly', agAdd.ok === true && (agAdd.agents || []).some(a => a.username === agTop && !a.parent), JSON.stringify(agAdd).slice(0, 120));
+  const topAuth = (await post('/api/login', { username: agTop, password: 'secret123' })).auth;
+  const subAdd = await post('/api/eco/subagent', { auth: topAuth, action: 'add', username: agSub, contact: 'sub@example.com' });
+  ok('an agent can put a sub-agent under himself', subAdd.ok === true && (subAdd.subagents || []).some(x => x.username === agSub), JSON.stringify(subAdd).slice(0, 120));
+  const subTry = await post('/api/eco/subagent', { auth: agSubAuth, action: 'add', username: agTop });
+  ok('a sub-agent cannot add agents of his own', subTry.error === 'sub_agents_cannot_add', subTry.error);
+  const agLog1 = await post('/api/admin/agentlog', { auth: agAdm });
+  ok('the log shows the owner adding the agent and the agent adding his sub-agent',
+    (agLog1.log || []).some(x => x.action === 'add' && x.target === agTop && x.by === 'ayoub') && (agLog1.log || []).some(x => x.action === 'add' && x.target === agSub && x.by === agTop),
+    JSON.stringify((agLog1.log || []).slice(0, 3)));
+  const agRm = await post('/api/admin/agentremove', { auth: agAdm, username: agTop });
+  ok('removing an agent takes his sub-agents with him', agRm.ok === true && !(agRm.agents || []).some(a => a.username === agTop || a.username === agSub), JSON.stringify(agRm.agents || []).slice(0, 120));
+  const agLog2 = await post('/api/admin/agentlog', { auth: agAdm });
+  ok('the removals are in the log too', (agLog2.log || []).filter(x => x.action === 'remove').length >= 2, JSON.stringify((agLog2.log || []).filter(x => x.action === 'remove').slice(0, 3)));
 
   // ---- dominoes: 2 players, 4 players, and the 3-player refusal ----
   const d2 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: true, chairs: 8 });
@@ -872,6 +893,18 @@ ok('each scale has 100 levels, steps that rise every time and a 1.5M last step',
     ok('the gate still refuses a wrong code', (await gpost('nope')) === 403, 'wrong code');
     const page = await fetch(gbase + '/');
     ok('and serves no page without the code', page.status === 401, page.status);
+    // ---- sign-up is email only until he says otherwise ----
+    const gateRes = await fetch(gbase + '/api/gate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'test-code-42' }) });
+    const gcookie = (gateRes.headers.get('set-cookie') || '').split(';')[0];
+    const gh = { 'content-type': 'application/json', cookie: gcookie };
+    const gcfg = await (await fetch(gbase + '/api/auth/config', { method: 'POST', headers: gh, body: '{}' })).json();
+    ok('the sign-up screen is told email is the only route', gcfg.only === 'email' && gcfg.phone === false && gcfg.facebook === null, JSON.stringify(gcfg).slice(0, 120));
+    const greg = await fetch(gbase + '/api/register', { method: 'POST', headers: gh, body: JSON.stringify({ username: 'nope' + Date.now(), password: 'secret123' }) });
+    ok('a bare username sign-up is refused', greg.status === 403, greg.status);
+    const gph = await fetch(gbase + '/api/auth/start/phone', { method: 'POST', headers: gh, body: JSON.stringify({ target: '+212600000000' }) });
+    ok('phone sign-up with its on-screen code is off', gph.status === 403, gph.status);
+    const gfb = await fetch(gbase + '/api/auth/facebook', { method: 'POST', headers: gh, body: JSON.stringify({ accessToken: 'x' }) });
+    ok('Facebook login is off', gfb.status === 403, gfb.status);
     gp.kill();
   }
 

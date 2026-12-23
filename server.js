@@ -16,7 +16,10 @@ const PORT = process.env.PORT || 3000;
 const ACCESS_CODE = (process.env.SITE_ACCESS_CODE || '').trim();
 const ACCESS_SECRET = process.env.SITE_ACCESS_SECRET || ACCESS_CODE;
 const ACCESS_TOKEN = ACCESS_CODE ? crypto.createHmac('sha256', ACCESS_SECRET).update('ludo-access-v1').digest('hex') : '';
-const DEV_CODES = process.env.DEV_CODES === '1'; // test mode: the access code and the test logins are shown on screen
+const DEV_CODES = process.env.DEV_CODES === '1';
+// Sign-up routes. Email is the only one open now; phone and Facebook stay in the code behind a
+// flag so they can be switched back on later (AUTH_PHONE=1, AUTH_FACEBOOK=1).
+const AUTH_ON = { email: true, phone: process.env.AUTH_PHONE === '1', facebook: process.env.AUTH_FACEBOOK === '1' }; // test mode: the access code and the test logins are shown on screen
 const cookieVal = req => { const m = (req.headers.cookie || '').match(/(?:^|;\s*)ludo_access=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; };
 const hasAccess = req => !ACCESS_CODE || cookieVal(req) === ACCESS_TOKEN;
 const GATE_HTML = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ludo Rooms</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100%) fixed;color:#fff;font-family:system-ui,Arial,sans-serif}.c{background:#2a1f4a;border-radius:18px;padding:22px;max-width:380px;width:92%;box-shadow:0 10px 30px #0008}h1{font-size:20px;margin:0 0 6px}p{opacity:.75;font-size:14px;margin:0 0 14px}input{width:100%;padding:12px;border-radius:10px;border:0;font-size:18px;letter-spacing:3px;text-align:center}button{width:100%;margin-top:10px;padding:12px;border-radius:10px;border:0;background:#7c4dff;color:#fff;font-size:16px;font-weight:700}#m{min-height:20px;margin-top:10px;font-size:14px;text-align:center}</style></head><body><div class="c"><h1>🎲 Ludo Rooms</h1><p>هذه نسخة تجريبية خاصة. دخّل كود الدخول.<br>Private demo. Enter the access code.</p>${DEV_CODES ? `<div style="background:#143d2a;border:1px solid #2e7d32;border-radius:12px;padding:10px;margin-bottom:10px;font-size:14px"><b>TEST MODE · وضع التجربة</b><div style="margin-top:4px">الكود / the code: <b id="codenow" style="letter-spacing:2px;font-family:ui-monospace,Menlo,monospace;cursor:pointer" onclick="var c=document.getElementById(&quot;c&quot;);c.value=this.textContent;c.focus()">${ACCESS_CODE}</b></div><button id="fill" style="margin-top:8px;background:#2e7d32">املأ الكود / Fill it</button></div>` : ''}<input id="c" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text" placeholder="access code"><button id="b">دخول / Enter</button><div id="m"></div></div><script>var fill=document.getElementById('fill');if(fill)fill.onclick=function(){document.getElementById('c').value=document.getElementById('c').placeholder==='access code'?fill.previousElementSibling.querySelector('b').textContent:'';document.getElementById('c').focus();};document.getElementById('b').onclick=async function(){var m=document.getElementById('m');m.textContent='...';var r=await fetch('/api/gate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:document.getElementById('c').value})});if(r.ok){location.reload();}else{m.textContent='كود خاطئ / Wrong code';m.style.color='#ff8a80';}};document.getElementById('c').addEventListener('keydown',function(e){if(e.key==='Enter')document.getElementById('b').click();});</script></body></html>`;
@@ -289,10 +292,40 @@ function agentSummary() {
     const mine = S.filter(s => s.agent === x.username.toLowerCase() && !s.reversed);
     const sold = T.filter(t => String(t.from).toLowerCase() === x.username.toLowerCase());
     const sum = (a, f) => Math.round(a.reduce((n, s) => n + f(s), 0) * 100) / 100;
-    return { username: x.username, contact: x.agent.contact, wallet: x.wallet || 0, banned: !!x.banned,
+    return { username: x.username, contact: x.agent.contact, parent: x.agent.parent || null, by: x.agent.by || 'owner', wallet: x.wallet || 0, banned: !!x.banned,
       coinsSettled: mine.reduce((n, s) => n + s.coins, 0), paidMAD: sum(mine.filter(s => s.currency === 'MAD'), s => s.amount), paidUSD: sum(mine.filter(s => s.currency === 'USD'), s => s.amount),
       coinsSold: sold.reduce((n, t) => n + t.coins, 0), settlements: mine.length, transfers: sold.length };
   });
+}
+// The agent tree. The owner adds and removes agents; an approved agent may add sub-agents under
+// himself. Every add and remove is written to the agent log, and the owner can read the whole log.
+const isAgent = x => !!(x && x.agent && x.agent.status === 'approved');
+const subAgentsOf = name => Object.values(db.users).filter(x => x.agent && x.agent.parent === String(name).toLowerCase() && x.agent.status === 'approved')
+  .map(x => ({ username: x.username, contact: x.agent.contact || '', wallet: x.wallet || 0 }));
+const agentLog = (by, action, target, parent) => {
+  (db.agentLog = db.agentLog || []).push({ at: Date.now(), by, action, target, parent: parent || null });
+  if (db.agentLog.length > 500) db.agentLog = db.agentLog.slice(-500);
+};
+function makeAgent(name, contact, parent, by) {
+  const u = dbUser(name);
+  if (!u) return { error: 'user_not_found' };
+  if (isAgent(u)) return { error: 'already_agent' };
+  if (parent) { const par = dbUser(parent); if (!isAgent(par)) return { error: 'parent_not_agent' }; }
+  E.ensure(u);
+  u.agent = { status: 'approved', contact: String(contact || '').trim().slice(0, 100) || (u.agent && u.agent.contact) || '', at: Date.now(), parent: parent ? String(parent).toLowerCase() : null, by };
+  agentLog(by, 'add', u.username, parent);
+  return { ok: true, user: u };
+}
+function dropAgent(name, by) {
+  const u = dbUser(name);
+  if (!u || !isAgent(u)) return { error: 'not_an_agent' };
+  const parent = u.agent.parent || null;
+  u.agent.status = 'removed'; u.agent.removedAt = Date.now(); u.agent.removedBy = by;
+  // his sub-agents go with him, and each of those is logged too
+  Object.values(db.users).filter(x => x.agent && x.agent.parent === String(name).toLowerCase() && x.agent.status === 'approved')
+    .forEach(x => { x.agent.status = 'removed'; x.agent.removedAt = Date.now(); x.agent.removedBy = by; agentLog(by, 'remove', x.username, name); });
+  agentLog(by, 'remove', u.username, parent);
+  return { ok: true };
 }
 // Coin supply. The owner sets a ceiling on how many coins can ever be created; while it is
 // empty there is no limit. Every place that creates coins from nothing mints through
@@ -383,7 +416,7 @@ function ecoApi(url, b, res) {
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size,
       roomList: [...rooms.values()].map(r => ({ code: r.code, type: r.type || 'ludo', status: r.status, players: r.players.length, stake: r.stake || 0, public: !!r.public, idle: Math.round((Date.now() - (r.last || Date.now())) / 60000) })), playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, winningsOutstanding: Object.values(db.users).reduce((a, x) => a + ((x.winnings || 0)), 0), pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), season: (db.season && db.season.on) ? db.season : null, levels: db.levels || E.LEVEL_DEFAULTS, bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, agentLog: (db.agentLog || []).slice(-100).reverse(), winningsOutstanding: Object.values(db.users).reduce((a, x) => a + ((x.winnings || 0)), 0), pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), season: (db.season && db.season.on) ? db.season : null, levels: db.levels || E.LEVEL_DEFAULTS, bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
@@ -466,10 +499,13 @@ function ecoApi(url, b, res) {
       const n = Math.floor(+raw); if (!(n >= 0) || n > 1e12) return bad('bad_cap');
       s.cap = n; save(); return send(res, 200, { ok: true, supply: supplyInfo() });
     }
-    if (!t && A !== 'dismiss') return bad('user_not_found');
+    if (!t && A !== 'dismiss' && A !== 'agentlog') return bad('user_not_found');
     if (A === 'ban') { t.banned = !!b.on; if (b.on) for (const k of Object.keys(db.sessions)) if (db.sessions[k] === t.username.toLowerCase()) delete db.sessions[k]; save(); return send(res, 200, { ok: true }); }
     if (A === 'grant') { E.ensure(t); const n = Math.max(-1e12, Math.min(1e12, parseInt(b.coins) || 0)); if (n > 0 && !mintTo(t, n)) return bad('coin_cap_reached'); if (n < 0) { t.coins += n; const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) + n); } save(); return send(res, 200, { ok: true, coins: t.coins, supply: supplyInfo() }); }
-    if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; save(); return send(res, 200, { ok: true }); }
+    if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; agentLog(u.username, b.approve ? 'approve' : 'reject', t.username, t.agent.parent || null); save(); return send(res, 200, { ok: true }); }
+    if (A === 'agentadd') { const r2 = makeAgent(b.username, b.contact, b.parent, u.username); if (r2.error) return bad(r2.error); save(); return send(res, 200, { ok: true, agents: agentSummary() }); }
+    if (A === 'agentremove') { const r2 = dropAgent(b.username, u.username); if (r2.error) return bad(r2.error); save(); return send(res, 200, { ok: true, agents: agentSummary() }); }
+    if (A === 'agentlog') return send(res, 200, { ok: true, log: (db.agentLog || []).slice(-200).reverse() });
     if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
     if (A === 'deluser') { // removes the account, its sessions, its room seats, and every reference to it
       if (t.agent && t.agent.status === 'approved' && (t.wallet || 0) > 0 && !b.force) return bad('wallet_not_empty'); // deleting him would destroy coins the owner paid for
@@ -586,13 +622,23 @@ function ecoApi(url, b, res) {
     const by = k => all.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0)).slice(0, 10).map(x => ({ username: x.username, avatar: x.avatar, value: x[k] || 0 }));
     return send(res, 200, { charm: by('charm'), wealth: by('wealth'), coins: by('coins') });
   }
-  if (A === 'agents') { const key = u.username.toLowerCase(); const approved = u.agent && u.agent.status === 'approved';
+  if (A === 'agents') { const key = u.username.toLowerCase(); const approved = isAgent(u);
     return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent ? Object.assign({}, u.agent, { wallet: u.wallet || 0 }) : null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1',
+      subagents: approved ? subAgentsOf(u.username) : [], myLog: (db.agentLog || []).filter(x => String(x.target).toLowerCase() === key || String(x.parent || '').toLowerCase() === key || String(x.by).toLowerCase() === key).slice(-30).reverse(),
       rates: rateInfo(), history: approved ? { wallet: u.wallet || 0, yakut: u.yakut || 0, buybacks: (db.buybacks || []).filter(x => String(x.agent).toLowerCase() === key).slice(-20).reverse(), settlements: (db.settlements || []).filter(s => String(s.agent).toLowerCase() === key).slice(-20).reverse(), transfers: (db.transfers || []).filter(s => String(s.from).toLowerCase() === key).slice(-20).reverse() } : null }); }
   if (A === 'exchange') { // OFF by default. Gift earnings (diamonds) only, never coins or stake winnings. Cash is settled outside the app.
     if (process.env.ALLOW_DIAMOND_EXCHANGE !== '1') return bad('exchange_disabled');
     const t = dbUser(b.agent), n = Math.floor(+b.diamonds); if (!t || !t.agent || t.agent.status !== 'approved' || t === u) return bad('bad_target'); if (!(n >= 1) || u.diamonds < n) return bad('not_enough_diamonds');
     u.diamonds -= n; E.ensure(t).diamonds += n; (db.exchanges = db.exchanges || []).push({ at: Date.now(), from: u.username, agent: t.username, diamonds: n }); return ok();
+  }
+  if (A === 'subagent') { // an agent adds or removes sub-agents under himself; a sub-agent cannot add more
+    const meA = u.agent;
+    if (!isAgent(u)) return bad('not_an_agent');
+    if (meA.parent) return bad('sub_agents_cannot_add');
+    const act = String(b.action || 'add');
+    if (act === 'add') { const r2 = makeAgent(b.username, b.contact, u.username, u.username); if (r2.error) return bad(r2.error); save(); return ok({ subagents: subAgentsOf(u.username) }); }
+    if (act === 'remove') { const t = dbUser(b.username); if (!t || !isAgent(t) || t.agent.parent !== u.username.toLowerCase()) return bad('not_your_subagent'); const r2 = dropAgent(t.username, u.username); if (r2.error) return bad(r2.error); save(); return ok({ subagents: subAgentsOf(u.username) }); }
+    return bad('bad_action');
   }
   if (A === 'agentapply') { if (u.agent && u.agent.status !== 'rejected') return bad('already_applied'); const ct = String(b.contact || '').trim().slice(0, 100); if (ct.length < 3) return bad('contact_required'); u.agent = { status: 'pending', contact: ct, at: Date.now() }; return ok(); }
   if (A === 'transfer') { // agents sell coins to users; money changes hands outside the app. The app never moves or pays real money.
@@ -663,7 +709,7 @@ function createAcct(username, avatar, extra) {
 }
 async function authApi(url, b, res) {
   const A = url.split('/')[3], kind = url.split('/')[4];
-  if (A === 'config') return send(res, 200, { facebook: process.env.FB_APP_ID || null, email: !!(process.env.BREVO_KEY || DEV), phone: !!(process.env.TWILIO_SID || DEV), test: DEV });
+  if (A === 'config') return send(res, 200, { facebook: AUTH_ON.facebook ? (process.env.FB_APP_ID || null) : null, email: true, phone: AUTH_ON.phone, only: 'email', test: DEV });
   if (A === 'test') { // TEST COPIES ONLY (DEV_CODES=1): one-tap account, no code
     if (!DEV) return send(res, 501, { error: 'test_mode_off' });
     const name = b.admin ? 'ayoub' : 'tester' + crypto.randomInt(1000, 10000); let u = db.users[name];
@@ -671,6 +717,7 @@ async function authApi(url, b, res) {
     return send(res, 200, newSession(u));
   }
   if (A === 'facebook') {
+    if (!AUTH_ON.facebook) return send(res, 403, { error: 'facebook_off' });
     if (!process.env.FB_APP_ID || !process.env.FB_APP_SECRET) return send(res, 501, { error: 'facebook_not_configured' });
     try {
       const tk = encodeURIComponent(String(b.accessToken || ''));
@@ -683,6 +730,7 @@ async function authApi(url, b, res) {
     } catch { return send(res, 502, { error: 'facebook_unreachable' }); }
   }
   if (kind !== 'email' && kind !== 'phone') return send(res, 404, { error: 'unknown' });
+  if (kind === 'phone' && !AUTH_ON.phone) return send(res, 403, { error: 'phone_signup_off' });
   const target = kind === 'email' ? normEmail(b.target) : normPhone(b.target);
   if (kind === 'email' ? !okEmail(target) : !okPhone(target)) return send(res, 400, { error: kind === 'email' ? 'bad_email' : 'bad_phone' });
   const key = kind + ':' + target;
@@ -712,6 +760,7 @@ async function api(req, res, url) {
     if (!/^[\w\u0600-\u06FF]{3,16}$/.test(un) || pw.length < 4) return send(res, 400, { error: 'bad_username_or_password' });
     const key = un.toLowerCase(); let u = db.users[key];
     if (url === '/api/register') {
+      if (String(process.env.AUTH_USERNAME_SIGNUP || '') !== '1') return send(res, 403, { error: 'email_signup_only' });
       if (u) return send(res, 400, { error: 'username_taken' });
       const salt = rid(8); u = db.users[key] = { username: un, salt, pw: hash(pw, salt), avatar: String(b.avatar || '🙂').slice(0, 4), friends: [], created: Date.now() }; E.ensure(u); u.coins = 0;
       if (!mintTo(u, 500)) { delete db.users[key]; return send(res, 400, { error: 'coin_cap_reached' }); } // the 500 welcome coins are minted too
