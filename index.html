@@ -320,7 +320,8 @@ function jkSelPawn(){const j=S.jk;if(!j)return 0;for(let i=0;i<4;i++)if(j.pawns[
 
 // ---- liar's dice ----
 let lrBid={count:1,face:1};
-const LRFACE=['','⚀','⚁','⚂','⚃','⚄','⚅'];
+const LRFACE=['','1','2','3','4','5','6'];
+const lrDie=d=>`<span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;background:#fdfdfd;color:#1b1233;font-weight:800;font-size:20px">${d}</span>`;
 function lrStep(what,d){const j=S.lr;if(!j)return;
  if(what==='count'){lrBid.count=Math.max(1,Math.min(30,lrBid.count+d));}
  else{lrBid.face+=d;if(lrBid.face>6){lrBid.face=1;lrBid.count=Math.min(30,lrBid.count+1);}if(lrBid.face<1){lrBid.face=6;lrBid.count=Math.max(1,lrBid.count-1);}}
@@ -331,7 +332,7 @@ function lrStep(what,d){const j=S.lr;if(!j)return;
  renderLR();}
 function renderLR(){const j=S.lr;if(!j)return;const my=S.status==='playing'&&j.turn===S.you;
  $('lrturn').textContent=S.status==='playing'?(my?'دورك / your turn':'دور / turn: '+jkSeatName(j.turn)):(S.status==='finished'?'انتهت / finished':'');
- $('lrmine').innerHTML=(j.mine||[]).map(d=>`<span style="font-size:30px">${LRFACE[d]}</span>`).join('')||'<span class="small">-</span>';
+ $('lrmine').innerHTML=(j.mine||[]).map(lrDie).join('')||'<span class="small">-</span>';
  $('lrstake').textContent=j.bid?('الرهان / bid: '+j.bid.count+' × '+LRFACE[j.bid.face]+' — '+jkSeatName(j.bid.seat)):'ما كاين رهان / no bid yet';
  const players=(S.players||[]).filter(p=>!p.spec).sort((a,b)=>a.seat-b.seat);
  $('lrlog').innerHTML=players.map((p,i)=>`<span style="margin:0 6px;${j.turn===p.seat?'color:#ffd54f;font-weight:800':''}">${esc(p.name)}: ${j.out[i]?'❌':('🎲'.repeat(Math.max(0,j.counts[i]))||'0')}</span>`).join('');
