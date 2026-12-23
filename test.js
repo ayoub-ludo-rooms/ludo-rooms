@@ -191,6 +191,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok('the dice game reached a winner', SL && SL.status === 'finished' && SL.winners && SL.winners.length === 1, SL && ('status=' + SL.status + ' winner=' + JSON.stringify(SL.winners)));
   ok('the loser of the last doubt lost a die', SL && SL.lr && SL.lr.lastResult && typeof SL.lr.lastResult.actual === 'number' && SL.lr.counts[SL.lr.lastResult.loser] < 5, SL && JSON.stringify(SL.lr && SL.lr.lastResult));
 
+  // ---- crazy eights: match suit or rank, an 8 names the suit, first hand empty wins ----
+  const ceReg = await post('/api/register', { username: 'cer' + Math.floor(Math.random() * 1e6), password: 'secret123' });
+  const ceAuth = ceReg.auth;
+  const ceRoom = await post('/api/create', { auth, name: uname, type: 'cards', stake: 100, public: false, chairs: 4 });
+  ok('a card table can be opened with a stake', !!ceRoom.code, JSON.stringify(ceRoom).slice(0, 80));
+  await post('/api/join', { code: ceRoom.code, auth: ceAuth, name: ceReg.username });
+  await post('/api/start', { code: ceRoom.code, token: ceRoom.token });
+  const ce1 = await post('/api/poll', { code: ceRoom.code, token: ceRoom.token });
+  ok('each player is dealt five cards and a card is face up', !!ce1.state.ce && ce1.state.ce.hand.length === 5 && !!ce1.state.ce.top, JSON.stringify(ce1.state.ce && { hand: ce1.state.ce.hand.length, top: ce1.state.ce.top, suit: ce1.state.ce.suit }));
+  let SC = null;
+  for (let i = 0; i < 6000; i++) {
+    const r = await post('/api/poll', { code: ceRoom.code, token: ceRoom.token });
+    if (r.state) { SC = r.state; if (SC.status === 'finished') break; }
+    await sleep(8);
+  }
+  ok('the card game reached a winner with an empty hand', SC && SC.status === 'finished' && SC.winners && SC.winners.length === 1, SC && ('status=' + SC.status + ' winner=' + JSON.stringify(SC.winners)));
+  ok('the card pot also pays into the winnings pot', (await post('/api/eco/me', { auth })).me.winnings + (await post('/api/eco/me', { auth: ceAuth })).me.winnings >= 180, 'pots: ' + (await post('/api/eco/me', { auth })).me.winnings + ' + ' + (await post('/api/eco/me', { auth: ceAuth })).me.winnings);
+
   // ---- dominoes: 2 players, 4 players, and the 3-player refusal ----
   const d2 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: true, chairs: 8 });
   await post('/api/join', { code: d2.code, auth: auth2, name: uname2 });
