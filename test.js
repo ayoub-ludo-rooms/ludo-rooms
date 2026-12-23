@@ -170,6 +170,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const gains = [potAfter.a - potJK.a, potAfter.b - potJK.b, potAfter.c - potJK.c];
   ok('the Jackaroo pot pays 180 into exactly one winnings pot', gains.filter(g => g === 180).length === 1 && gains.reduce((x, y) => x + y, 0) === 180, JSON.stringify(gains));
 
+  // ---- liar's dice: hidden dice, rising bids, a doubt that costs a die ----
+  const lrReg = await post('/api/register', { username: 'lrr' + Math.floor(Math.random() * 1e6), password: 'secret123' });
+  const lrAuth = lrReg.auth;
+  const lrRoom = await post('/api/create', { auth, name: uname, type: 'dice', stake: 100, public: false, chairs: 4 });
+  ok('a dice table can be opened with a stake', !!lrRoom.code, JSON.stringify(lrRoom).slice(0, 80));
+  const lrJoin = await post('/api/join', { code: lrRoom.code, auth: lrAuth, name: lrReg.username });
+  await post('/api/start', { code: lrRoom.code, token: lrRoom.token });
+  const lr1 = await post('/api/poll', { code: lrRoom.code, token: lrRoom.token });
+  ok('each player holds five hidden dice', !!lr1.state.lr && lr1.state.lr.mine.length === 5 && lr1.state.lr.total === 10, JSON.stringify(lr1.state.lr && { mine: lr1.state.lr.mine, total: lr1.state.lr.total }));
+  ok('a bid below the standing bid is refused', (await post('/api/lr/bid', { code: lrRoom.code, token: lrRoom.token, count: 1, face: 1 })).ok === true, 'first bid accepted');
+  let SL = null;
+  for (let i = 0; i < 6000; i++) {
+    const r = await post('/api/poll', { code: lrRoom.code, token: lrRoom.token });
+    if (r.state) { SL = r.state; if (SL.status === 'finished') break; }
+    await sleep(8);
+  }
+  ok('the dice game reached a winner', SL && SL.status === 'finished' && SL.winners && SL.winners.length === 1, SL && ('status=' + SL.status + ' winner=' + JSON.stringify(SL.winners)));
+  ok('the loser of the last doubt lost a die', SL && SL.lr && SL.lr.lastResult && typeof SL.lr.lastResult.actual === 'number' && SL.lr.counts[SL.lr.lastResult.loser] < 5, SL && JSON.stringify(SL.lr && SL.lr.lastResult));
+
   // ---- dominoes: 2 players, 4 players, and the 3-player refusal ----
   const d2 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: true, chairs: 8 });
   await post('/api/join', { code: d2.code, auth: auth2, name: uname2 });

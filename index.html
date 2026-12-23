@@ -79,7 +79,7 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   <div class="row"><input id="fname" placeholder="username"><button id="addf" class="sec" style="flex:0 0 90px">+ Friend</button></div></div>
  <hr style="opacity:.2"><input id="name" maxlength="16" placeholder="الاسم / Name (guest)">
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪙 Stake / رهان</span><select id="stake" style="border-radius:10px;padding:8px"><option value="0">Free</option><option>100</option><option>500</option><option>1000</option><option>5000</option></select></div>
- <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🎮 Type</span><select id="rtype" style="border-radius:10px;padding:8px"><option value="ludo">🎲 لودو / Ludo</option><option value="dominoes">🁣 دومينو / Dominoes</option><option value="jackaroo">🃏 جاكارو / Jackaroo</option><option value="tod">💬 صراحة ولا تحدي / Truth or Dare</option><option value="lang">🌍 تبادل لغات / Language exchange</option></select></div>
+ <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🎮 Type</span><select id="rtype" style="border-radius:10px;padding:8px"><option value="ludo">🎲 لودو / Ludo</option><option value="dominoes">🁣 دومينو / Dominoes</option><option value="jackaroo">🃏 جاكارو / Jackaroo</option><option value="dice">🎲 كذبة الزهر / Liar dice</option><option value="tod">💬 صراحة ولا تحدي / Truth or Dare</option><option value="lang">🌍 تبادل لغات / Language exchange</option></select></div>
  <div class="row" id="langrow" style="align-items:center;display:none"><span class="small" style="flex:0 0 auto">🌍 Languages</span><select id="langpair" style="border-radius:10px;padding:8px"><option value="0">العربية ↔ English</option><option value="1">العربية ↔ Français</option><option value="2">العربية ↔ Español</option><option value="3">العربية ↔ Türkçe</option></select></div>
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪑 Chairs / كراسي</span><select id="chairsel" style="border-radius:10px;padding:8px"><option>8</option><option>12</option><option>16</option><option>20</option></select></div>
  <label class="small"><input type="checkbox" id="pub" style="width:auto"> غرفة عامة / Public room</label>
@@ -114,6 +114,20 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   <div id="jkhand" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 6px"></div>
   <div id="jkhint" class="small" style="text-align:center;min-height:18px"></div>
   <div id="jklog" class="small" style="text-align:center"></div>
+ </div>
+ <div id="lr" class="card" style="display:none">
+  <div id="lrturn" class="small" style="text-align:center;font-weight:700"></div>
+  <div id="lrmine" style="display:flex;gap:6px;justify-content:center;margin:8px 0"></div>
+  <div id="lrstake" class="small" style="text-align:center;margin:4px 0"></div>
+  <div class="row" style="align-items:center;justify-content:center;gap:6px;flex-wrap:wrap">
+    <button class="sec" onclick="lrStep('count',-1)">−</button><b id="lrcount">1</b><button class="sec" onclick="lrStep('count',1)">+</button>
+    <span class="small">×</span>
+    <button class="sec" onclick="lrStep('face',-1)">−</button><b id="lrface">1</b><button class="sec" onclick="lrStep('face',1)">+</button>
+    <button id="lrbid" onclick="lrBidNow()">📣 زيد / Bid</button>
+    <button id="lrdoubt" class="sec" onclick="lrDoubt()">🤨 شك / Doubt</button>
+  </div>
+  <div id="lrresult" class="small" style="text-align:center;min-height:18px"></div>
+  <div id="lrlog" class="small" style="text-align:center"></div>
  </div>
  <div class="pl" id="players"></div>
  <div class="row" id="lobbyBtns"><button id="addbot" class="sec">🤖 + Bot</button><button id="takeseat" class="sec" style="display:none">🎲 Join game / العب</button><button id="start">▶ ابدأ / Start Ludo</button></div>
@@ -231,9 +245,9 @@ function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.se
  $('lobbyBtns').style.display=lobby?'flex':'none';$('addbot').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';$('start').style.display=host?'block':'none';$('addbot').disabled=np>=4||S.stake>0;$('start').disabled=np<2;
  $('takeseat').style.display=(lobby&&me.spec&&np<4&&!S.stake)?'block':'none';
  $('stakeinfo').textContent=S.stake?'🪙 Stake '+S.stake+' · Pot '+S.pot:'';
- $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('jk').style.display=(!lobby&&S.type==='jackaroo')?'block':'none';$('cardbox').style.display=(S.type==='tod'||S.type==='lang')?'block':'none';
- $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':(S.type==='jackaroo'?'▶ ابدأ الجاكارو / Start Jackaroo':'▶ ابدأ / Start Ludo');$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
- if(S.type==='dominoes')renderDom();if(S.type==='jackaroo')renderJK();if(S.type==='tod'||S.type==='lang')renderCard();
+ $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('jk').style.display=(!lobby&&S.type==='jackaroo')?'block':'none';$('lr').style.display=(!lobby&&S.type==='dice')?'block':'none';$('cardbox').style.display=(S.type==='tod'||S.type==='lang')?'block':'none';
+ $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':(S.type==='jackaroo'?'▶ ابدأ الجاكارو / Start Jackaroo':(S.type==='dice'?'▶ ابدأ الزهر / Start Dice':'▶ ابدأ / Start Ludo'));$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
+ if(S.type==='dominoes')renderDom();if(S.type==='jackaroo')renderJK();if(S.type==='dice')renderLR();if(S.type==='tod'||S.type==='lang')renderCard();
  $('dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'-';
  $('roll').disabled=!(S.status==='playing'&&S.turn===S.you&&S.dice===null);$('log').textContent=S.log;
  $('win').textContent=S.status==='finished'?'🏆 '+S.winners.map(s=>(S.players.find(p=>p.seat===s)||{name:'?'}).name).join(' > '):'';$('rematch').style.display=S.status==='finished'&&host?'block':'none';
@@ -303,6 +317,31 @@ function jkPlay(pawn){
 }
 function jkSwap(seat,pawn){if(jkSel==null)return;api('jk/play',{card:jkSel,pawn:jkSelPawn(),kind:'swap',withSeat:seat,withPawn:pawn});jkSel=null;}
 function jkSelPawn(){const j=S.jk;if(!j)return 0;for(let i=0;i<4;i++)if(j.pawns[S.you][i]>=0&&j.pawns[S.you][i]<68)return i;return 0;}
+
+// ---- liar's dice ----
+let lrBid={count:1,face:1};
+const LRFACE=['','⚀','⚁','⚂','⚃','⚄','⚅'];
+function lrStep(what,d){const j=S.lr;if(!j)return;
+ if(what==='count'){lrBid.count=Math.max(1,Math.min(30,lrBid.count+d));}
+ else{lrBid.face+=d;if(lrBid.face>6){lrBid.face=1;lrBid.count=Math.min(30,lrBid.count+1);}if(lrBid.face<1){lrBid.face=6;lrBid.count=Math.max(1,lrBid.count-1);}}
+ if(j.bid&&!(lrBid.count>j.bid.count||(lrBid.count===j.bid.count&&lrBid.face>j.bid.face))){
+   lrBid.count=j.bid.count;lrBid.face=Math.min(6,j.bid.face+1);
+   if(lrBid.face<=j.bid.face){lrBid.count=j.bid.count+1;lrBid.face=1;}
+ }
+ renderLR();}
+function renderLR(){const j=S.lr;if(!j)return;const my=S.status==='playing'&&j.turn===S.you;
+ $('lrturn').textContent=S.status==='playing'?(my?'دورك / your turn':'دور / turn: '+jkSeatName(j.turn)):(S.status==='finished'?'انتهت / finished':'');
+ $('lrmine').innerHTML=(j.mine||[]).map(d=>`<span style="font-size:30px">${LRFACE[d]}</span>`).join('')||'<span class="small">-</span>';
+ $('lrstake').textContent=j.bid?('الرهان / bid: '+j.bid.count+' × '+LRFACE[j.bid.face]+' — '+jkSeatName(j.bid.seat)):'ما كاين رهان / no bid yet';
+ const players=(S.players||[]).filter(p=>!p.spec).sort((a,b)=>a.seat-b.seat);
+ $('lrlog').innerHTML=players.map((p,i)=>`<span style="margin:0 6px;${j.turn===p.seat?'color:#ffd54f;font-weight:800':''}">${esc(p.name)}: ${j.out[i]?'❌':('🎲'.repeat(Math.max(0,j.counts[i]))||'0')}</span>`).join('');
+ $('lrcount').textContent=lrBid.count;$('lrface').textContent=LRFACE[lrBid.face];
+ $('lrbid').disabled=!my;$('lrdoubt').disabled=!my||!j.bid;
+ const lr=j.lastResult;
+ $('lrresult').textContent=lr?('آخر جولة / last: '+lr.count+' × '+LRFACE[lr.face]+' · كان '+lr.actual+' · خسر '+jkSeatName(lr.loser)+' حجرة'):'';
+}
+function lrBidNow(){if(!S.lr)return;api('lr/bid',{count:lrBid.count,face:lrBid.face});}
+function lrDoubt(){if(!S.lr)return;api('lr/doubt',{});}
 
 // ---- truth or dare / language cards ----
 function renderCard(){const c=S.card;

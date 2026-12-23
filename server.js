@@ -6,6 +6,7 @@ const store = require('./store');
 const C = require('./cards');
 const D = require('./dominoes');
 const JK = require('./jackaroo');
+const LR = require('./liars');
 const ADMINS = (process.env.ADMIN_USERS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
 const PORT = process.env.PORT || 3000;
 // ---- Demo access gate -----------------------------------------------------
@@ -27,12 +28,12 @@ const userOf = tok => { const k = tok && db.sessions[tok]; const u = k && db.use
 const dbUser = name => name ? db.users[String(name).toLowerCase()] : null;
 const rooms = new Map();
 // Serialised room shape: everything a restarted server needs to put the room back.
-const roomData = r => ({ code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, cardAt: r.cardAt || 0, dom: r.dom || null, jk: r.jk || null, public: !!r.public, stake: r.stake || 0, chairs: r.chairs || 8, locked: r.locked || [], status: r.status, turn: r.turn, dice: r.dice, sixes: r.sixes || 0, movable: r.movable || [], pieces: r.pieces, winners: r.winners || [], log: r.log || '', awarded: !!r.awarded,
+const roomData = r => ({ code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, cardAt: r.cardAt || 0, dom: r.dom || null, jk: r.jk || null, lr: r.lr || null, public: !!r.public, stake: r.stake || 0, chairs: r.chairs || 8, locked: r.locked || [], status: r.status, turn: r.turn, dice: r.dice, sixes: r.sixes || 0, movable: r.movable || [], pieces: r.pieces, winners: r.winners || [], log: r.log || '', awarded: !!r.awarded,
   banned: r.banned || [], bannedUsers: r.bannedUsers || [], match: r.match || null,
   players: r.players.map(p => ({ token: p.token, name: p.name, avatar: p.avatar, user: p.user, seat: p.seat, bot: !!p.bot, host: !!p.host, cohost: !!p.cohost, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, finished: !!p.finished, hostMuted: !!p.hostMuted })),
   chat: r.chat.slice(-60), invites: r.invites || {}, last: r.last });
 function reviveRoom(d) {
-  return Object.assign({}, d, { type: d.type || 'ludo', dom: d.dom || null, jk: d.jk || null, clients: new Set(), timer: null, invites: d.invites || {}, chat: d.chat || [], locked: d.locked || [], movable: d.movable || [], winners: d.winners || [], sixes: d.sixes || 0,
+  return Object.assign({}, d, { type: d.type || 'ludo', dom: d.dom || null, jk: d.jk || null, lr: d.lr || null, clients: new Set(), timer: null, invites: d.invites || {}, chat: d.chat || [], locked: d.locked || [], movable: d.movable || [], winners: d.winners || [], sixes: d.sixes || 0,
     players: (d.players || []).map(p => Object.assign({}, p, { connected: false, voice: false, muted: false, queue: [], pollAt: 0 })) });
 }
 const rid = n => crypto.randomBytes(n).toString('hex');
@@ -48,6 +49,7 @@ function publicState(r, me) {
   return {
     code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, public: r.public, stake: r.stake,
     jk: r.jk ? JK.view(r.jk, me ? me.seat : 0) : null,
+    lr: r.lr ? LR.view(r.lr, me ? me.seat : 0) : null,
     dom: r.dom ? { chain: r.dom.chain.slice(-60), ends: r.dom.ends, turn: r.dom.turn, boneyard: r.dom.boneyard.length, seats: r.dom.seats, passes: r.dom.passes, hand: me ? (r.dom.hand[me.seat] || []) : [], counts: Object.fromEntries(r.dom.seats.map(x => [x, (r.dom.hand[x] || []).length])) } : null, pot: r.stake * gp(r).length, locked: r.locked || [], chairs: r.chairs || 8, status: r.status, turn: r.turn, dice: r.dice, movable: r.movable, pieces: r.pieces, winners: r.winners, log: r.log,
     players: r.players.map(p => ({ seat: p.seat, name: p.name, avatar: p.avatar, voice: !!p.voice, muted: !!p.muted, user: p.user, ...E.publicInfo(dbUser(p.user)), bot: p.bot, host: p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, hostMuted: !!p.hostMuted, cohost: !!p.cohost, connected: p.bot || p.connected, finished: p.finished })),
     chat: r.chat.slice(-60), you: me ? me.seat : null
@@ -129,6 +131,21 @@ function domAuto(r, p) { // plays one turn for a bot or an idle player
   if (pr.blocked) return finishDom(r, pr.winner, 'blocked');
   nextDom(r);
 }
+function lrAuto(r, p) { // one bid or doubt for a bot or an idle player
+  if (!r.lr || r.lr.over) return;
+  const seats = gp(r).map(x => x.seat).sort((a, b) => a - b);
+  const idx = seats.indexOf(p.seat);
+  if (idx !== r.lr.turn) return;
+  const mv = LR.botMove(r.lr, idx);
+  if (!mv) return;
+  const out = mv.kind === 'doubt' ? LR.doubt(r.lr, idx) : LR.bid(r.lr, idx, mv.count, mv.face);
+  if (out.error) return;
+  if (r.lr.over) {
+    r.status = 'finished'; r.winners = [seats[r.lr.winner]]; r.log = p.name + ' won at dice';
+    if (r.stake) { const w = r.players.find(x => x.seat === seats[r.lr.winner]); if (w) endStake(r, w); }
+  } else { r.turn = seats[r.lr.turn]; schedule(r); }
+}
+
 function jkAuto(r, p) { // one card for a bot or an idle player
   if (!r.jk || r.jk.over) return;
   const seats = gp(r).map(x => x.seat).sort((a, b) => a - b);
@@ -154,6 +171,7 @@ function schedule(r) { // drive bots / disconnected players
     if (r.status !== 'playing') return;
     if (r.type === 'dominoes' && r.dom) { domAuto(r, p); broadcast(r); return; }
     if (r.type === 'jackaroo' && r.jk) { jkAuto(r, p); broadcast(r); return; }
+    if (r.type === 'dice' && r.lr) { lrAuto(r, p); broadcast(r); return; }
     if (r.dice === null) doRoll(r, p);
     else if (r.movable.length) doMove(r, p, G.botChoose(r.pieces, p.seat, r.dice, r.movable));
     broadcast(r);
@@ -781,7 +799,7 @@ async function api(req, res, url) {
   }
   if (url === '/api/create') {
     const acct = userOf(b.auth);
-    const TYPE = ['ludo', 'dominoes', 'jackaroo', 'tod', 'lang'].includes(b.type) ? b.type : 'ludo';
+    const TYPE = ['ludo', 'dominoes', 'jackaroo', 'dice', 'tod', 'lang'].includes(b.type) ? b.type : 'ludo';
     const stake = TYPE !== 'tod' && TYPE !== 'lang' ? (STAKES.includes(+b.stake) ? +b.stake : 0) : 0;
     const r = createRoom(); r.type = TYPE;
     if (TYPE === 'lang') { const PAIRS = [['العربية', 'English'], ['العربية', 'Français'], ['العربية', 'Español'], ['العربية', 'Türkçe']]; r.langs = PAIRS[Math.max(0, Math.min(3, parseInt(b.pair) || 0))]; }
@@ -821,6 +839,11 @@ async function api(req, res, url) {
       if (ps.length !== 2 && ps.length !== 4) return send(res, 400, { error: 'need_2_or_4_players' });
       r.dom = D.newGame(ps.map(p => p.seat).sort((a, b) => a - b));
       r.status = 'playing'; r.turn = r.dom.turn; r.log = 'Dominoes: ' + ps.length + ' players'; schedule(r);
+    } else if (r.type === 'dice') {
+      if (ps.length < 2) return send(res, 400, { error: 'need_2_players' });
+      const seats = ps.map(p => p.seat).sort((a, b) => a - b);
+      r.lr = LR.newGame(seats.length);
+      r.status = 'playing'; r.turn = seats[r.lr.turn]; r.log = 'Liar\'s dice: ' + seats.length + ' players'; schedule(r);
     } else if (r.type === 'jackaroo') {
       if (ps.length < 2) return send(res, 400, { error: 'need_2_players' });
       const seats = ps.map(p => p.seat).sort((a, b) => a - b);
@@ -843,6 +866,20 @@ async function api(req, res, url) {
       if (r.stake) { const w = r.players.find(p => p.seat === seats[r.jk.winner]); if (w) endStake(r, w); }
     } else { r.turn = seats[r.jk.turn]; schedule(r); }
     broadcast(r); return send(res, 200, { ok: true });
+  }
+  else if (url === '/api/lr/bid' || url === '/api/lr/doubt') { // liar's dice: raise the bid or call it
+    if (r.type !== 'dice' || !r.lr || r.status !== 'playing') return send(res, 400, { error: 'not_allowed' });
+    const seats = gp(r).map(p => p.seat).sort((a, b) => a - b);
+    const idx = seats.indexOf(me.seat);
+    const out = url === '/api/lr/bid'
+      ? LR.bid(r.lr, idx, parseInt(b.count) || 0, parseInt(b.face) || 0)
+      : LR.doubt(r.lr, idx);
+    if (out.error) return send(res, 400, { error: out.error });
+    if (r.lr.over) {
+      r.status = 'finished'; r.winners = [seats[r.lr.winner]]; r.log = me.name + ' won at dice';
+      if (r.stake) { const w = r.players.find(p => p.seat === seats[r.lr.winner]); if (w) endStake(r, w); }
+    } else { r.turn = seats[r.lr.turn]; schedule(r); }
+    broadcast(r); return send(res, 200, { ok: true, result: out.result || null });
   }
   else if (url === '/api/roll') { if (r.status !== 'playing' || r.turn !== me.seat || r.dice !== null) return send(res, 400, { error: 'not_allowed' }); doRoll(r, me); }
   else if (url === '/api/move') {
