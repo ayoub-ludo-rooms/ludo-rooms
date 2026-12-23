@@ -202,7 +202,8 @@ async function cloneTo(target) {
         const cols = Object.keys(row);
         const ph = cols.map((_, i) => '$' + (i + 1)).join(',');
         const sets = cols.filter(c => c !== KEY[t]).map(c => c + '=excluded.' + c).join(',');
-        await d.query(`insert into ${t} (${cols.join(',')}) values (${ph}) on conflict (${KEY[t]}) do update set ${sets || KEY[t] + '=excluded.' + KEY[t]}`, cols.map(c => row[c]));
+        const vals = cols.map(c => { const v = row[c]; return (v && typeof v === 'object' && !(v instanceof Date)) ? JSON.stringify(v) : v; }); // jsonb columns take JSON text
+        await d.query(`insert into ${t} (${cols.join(',')}) values (${ph}) on conflict (${KEY[t]}) do update set ${sets || KEY[t] + '=excluded.' + KEY[t]}`, vals);
       }
     }
   } finally { await d.end(); }
