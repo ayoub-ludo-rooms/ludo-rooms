@@ -14,7 +14,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * Ludo Rooms for the phone: one full screen WebView on the live site, with the
+ * Aythar for the phone: one full screen WebView on the live site, with the
  * microphone handed to the page when a player joins a voice chair.
  */
 public class MainActivity extends Activity {

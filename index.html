@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>Ludo Rooms</title><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#1b1233"><link rel="icon" href="/icon.svg">
+<title>Aythar</title><meta name="description" content="Aythar — غرف صوتية وألعاب · Voice rooms and games"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#241733"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.svg">
 <style>
 :root{--r:#e53935;--g:#43a047;--y:#fbc02d;--b:#1e88e5;--bg:#1b1233;--card:#2a1f4a}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font-family:system-ui,Arial,sans-serif}
@@ -65,8 +65,45 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
 .bigav{width:84px;height:84px;margin:0 auto 6px;border-radius:50%;background:#3a2a80;border:4px solid #8a78e6;display:flex;align-items:center;justify-content:center;font-size:46px}
 #game{background:linear-gradient(180deg,#2a1b5e,#1e1445)}
 #lobbyBtns button{margin:0}
+
+/* ===== Aythar identity: one accent, one surface, one text colour, two type roles ===== */
+:root{--ay-surface:#241733;--ay-card:#2a1c3f;--ay-card2:#332248;--ay-line:#4a3563;--ay-text:#f6efe2;--ay-dim:#b9a7c9;--ay-gold:#e8b33c;--ay-gold2:#c98a2e;--ay-on:#241733;--ay-display:Georgia,'Times New Roman',serif;--ay-ui:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;--bg:#241733;--card:#2a1c3f}
+body{background:radial-gradient(120% 80% at 50% 0%,#3a2350 0%,#241733 45%,#150e21 100%) fixed;color:var(--ay-text);font-family:var(--ay-ui)}
+#brand{display:flex;align-items:center;gap:12px;justify-content:center;padding:10px 4px 14px}
+#brand img{border-radius:14px;box-shadow:0 8px 22px #00000066;flex:0 0 auto}
+#brand .bt{text-align:start;line-height:1.15}
+#brand .bt b{display:block;font-family:var(--ay-display);font-size:27px;font-weight:700;letter-spacing:.3px;color:var(--ay-text)}
+#brand .bt b::first-letter{color:var(--ay-gold)}
+#brand .bt span{display:block;font-size:11.5px;color:var(--ay-dim);letter-spacing:.2px}
+.card{background:linear-gradient(180deg,#2f2044,#261936);border:1px solid var(--ay-line);border-radius:18px;box-shadow:0 10px 28px #00000055}
+button{background:linear-gradient(180deg,#f0c153,#d29a2f);color:var(--ay-on);font-weight:700;border-radius:14px;box-shadow:0 4px 12px #00000044}
+button:disabled{opacity:.45}
+button.sec{background:#332248;color:var(--ay-text);border:1px solid var(--ay-line);font-weight:600;box-shadow:none}
+input,select{background:#1d1329;color:var(--ay-text);border:1px solid var(--ay-line);border-radius:12px}
+input::placeholder{color:#9a89ab}
+input:focus,select:focus{outline:2px solid #e8b33c66;border-color:#e8b33c}
+#rtop{background:linear-gradient(90deg,#3a2350,#2a1c3f);border:1px solid var(--ay-line);box-shadow:0 6px 18px #00000055}
+#rtop .ib{background:#ffffff1f}
+#code{color:var(--ay-gold)}
+#chairs{background:linear-gradient(180deg,#332248,#241733);border:1px solid var(--ay-line)}
+.chair .av{background:radial-gradient(circle at 30% 25%,#5c4279,#332248);border-color:#8a6ea8}
+.chair.empty .av{background:radial-gradient(circle at 30% 25%,#3a2a52,#241733);border-color:#6b5588}
+#chat{background:#1b1229;border:1px solid var(--ay-line)}
+#bar{background:#1b1229ee;border:1px solid var(--ay-line)}
+#bar .ib{background:linear-gradient(135deg,#e8b33c,#c98a2e);color:var(--ay-on)}
+#modal #mbox{background:#261936;border:1px solid var(--ay-line)}
+.gift{background:#332248;border:1px solid #00000000}
+.gift.mult{background:#3d2a55;border-color:var(--ay-gold)}
+.gift .mrecv{color:var(--ay-gold)}
+.bigav{background:#332248;border-color:#8a6ea8}
+#game{background:linear-gradient(180deg,#332248,#241733)}
+.pill.turn{outline-color:var(--ay-gold)}
+#toast{background:#1b1229ee;border:1px solid var(--ay-line)}
+a{color:var(--ay-gold)}
+#home .small a,#home a{color:var(--ay-gold)}
+hr{border:0;border-top:1px solid var(--ay-line);opacity:1}
 </style></head><body><div class="wrap">
-<h1>🎲 Ludo</h1>
+<div id="brand"><img src="/icon.svg" alt="Aythar" width="46" height="46"><div class="bt"><b>Aythar</b><span>غرف صوتية وألعاب · Voice rooms and games</span></div></div>
 <div id="home" class="card">
  <div id="wallet" class="small" style="display:none"></div><div id="guest"><div id="testbox" style="display:none;background:#143d2a;border-radius:12px;padding:10px;margin-bottom:8px"><b>TEST MODE · وضع التجربة</b><div class="row"><button onclick="testEnter(false)">▶ Enter test mode<br>دخول للتجربة</button><button class="sec" onclick="testEnter(true)">🛡️ Enter as admin (test)</button></div><div class="small" style="margin-top:6px;opacity:.85">وضع التجربة: اضغط أحد الزرين، بلا كلمة سر · Test mode: tap either button above, no password needed.</div></div><div class="small">حساب / Account (اختياري / optional)</div>
   <input id="un" maxlength="16" placeholder="username"><input id="pw" type="password" placeholder="password">
@@ -83,8 +120,8 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
  <div class="row" id="langrow" style="align-items:center;display:none"><span class="small" style="flex:0 0 auto">🌍 Languages</span><select id="langpair" style="border-radius:10px;padding:8px"><option value="0">العربية ↔ English</option><option value="1">العربية ↔ Français</option><option value="2">العربية ↔ Español</option><option value="3">العربية ↔ Türkçe</option></select></div>
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪑 Chairs / كراسي</span><select id="chairsel" style="border-radius:10px;padding:8px"><option>8</option><option>12</option><option>16</option><option>20</option></select></div>
  <label class="small"><input type="checkbox" id="pub" style="width:auto"> غرفة عامة / Public room</label>
- <button id="quick" style="width:100%;background:#00c853">⚡ دخول سريع / Quick join</button>
- <button id="findp" style="width:100%;background:#3949ab">🔎 لقّي شريك لغوي / Find a language partner</button>
+ <button id="quick" style="width:100%">⚡ دخول سريع / Quick join</button>
+ <button id="findp" style="width:100%" class="sec">🔎 لقّي شريك لغوي / Find a language partner</button>
  <button id="create" style="width:100%">إنشاء غرفة / Create room</button>
  <div class="small">الغرف العامة / Public rooms <a href="#" id="refresh" style="color:#b39ddb">↻</a></div><div id="pubrooms"></div>
  <div class="row"><input id="joincode" maxlength="5" placeholder="CODE" style="direction:ltr;text-transform:uppercase"><button id="join" class="sec">دخول / Join</button></div>
