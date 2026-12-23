@@ -59,10 +59,10 @@ const GIFTS = [
 // Multiplier gifts (هدايا المردودية): the tile states its value, but the receiver only gets a tenth of it.
 // The sender has the rare chance of a multiple back, which is the whole point of the tile.
 const MULT_GIFTS = [
-  { id: 'm100', name: 'Multiplier 100', nameAr: 'مردودية ١٠٠', category: 'multiplier', icon: 'dice', emoji: '🎰', cost: 100, kind: 'mult', recvPct: 10 },
-  { id: 'm1000', name: 'Multiplier 1k', nameAr: 'مردودية ١٠٠٠', category: 'multiplier', icon: 'dice', emoji: '🎲', cost: 1000, kind: 'mult', recvPct: 10 },
-  { id: 'm10000', name: 'Multiplier 10k', nameAr: 'مردودية ١٠٠٠٠', category: 'multiplier', icon: 'dice', emoji: '🎯', cost: 10000, kind: 'mult', recvPct: 10 },
-  { id: 'm100000', name: 'Multiplier 100k', nameAr: 'مردودية ١٠٠٠٠٠', category: 'multiplier', icon: 'dice', emoji: '💫', cost: 100000, kind: 'mult', recvPct: 10 }
+  { id: 'm100', name: 'Multiplier 100', nameAr: 'مردودية 100', category: 'multiplier', icon: 'dice', emoji: '🎰', cost: 100, kind: 'mult', recvPct: 10 },
+  { id: 'm1000', name: 'Multiplier 1k', nameAr: 'مردودية 1k', category: 'multiplier', icon: 'dice', emoji: '🎲', cost: 1000, kind: 'mult', recvPct: 10 },
+  { id: 'm10000', name: 'Multiplier 10k', nameAr: 'مردودية 10k', category: 'multiplier', icon: 'dice', emoji: '🎯', cost: 10000, kind: 'mult', recvPct: 10 },
+  { id: 'm100000', name: 'Multiplier 100k', nameAr: 'مردودية 100k', category: 'multiplier', icon: 'dice', emoji: '💫', cost: 100000, kind: 'mult', recvPct: 10 }
 ];
 const TIERS = GIFTS.filter(g => g.id.startsWith('g')).map(g => g.cost);
 const SHOP = [
