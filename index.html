@@ -588,12 +588,13 @@ async function authModes(){try{const r=await api('auth/config');if(!r||r.error)r
  const tb=document.getElementById('testbox'); if(tb) tb.style.display=r.test?'block':'none';
  if(fb)fb.style.display=r.facebook?'inline-block':'none';
 }catch(e){}}
-function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`${(m.unread||0)>0?'🔔 '+m.unread+' · ':''}🪙 ${m.coins}${(m.winnings||0)>0?' · 🏆 '+m.winnings:''} · 🔺 ${m.yakut||0} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
+function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`${(m.unread||0)>0?'🔔 '+m.unread+' · ':''}🪙 ${exact(m.coins)}${(m.winnings||0)>0?' · 🏆 '+exact(m.winnings):''} · 🔺 ${exact(m.yakut||0)} · 💎${exact(m.diamonds)} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
 let openProfile=null;let giftOpen=false;
 async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)return;ECO=r;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;$('adminbtn').style.display=r.isAdmin?'inline-block':'none';updateWallet();draw();if((r.me.bondReq||[]).length)toast('🤝 '+r.me.bondReq.length+' relationship request(s): Bonds');if(openProfile&&document.querySelector('.modal'))profileCard(openProfile);}
 async function ecoCall(op,b){const r=await api('eco/'+op,b);if(r.error){toast('⚠ '+r.error);return r;}if(r.me){ECO.me=r.me;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;updateWallet();draw();}return r;}
 const price=c=>c?c+' 🪙':'free';
-const kc=n=>{n=+n||0;return n>=1000000?(n/1000000)+'m':n>=1000?(n/1000)+'k':''+n;};
+const exact=n=>(Math.round(+n||0)).toLocaleString('en-US');
+const kc=n=>exact(n); // prices and balances are written in full: no rounding, no abbreviation
 function itemRow(it,mode){const m=ECO.me,own=m.inv.includes(it.id),eq=m.eq[it.type]===it.id;const ic={theme:'🎨',frame:'🖼️',bubble:'💬'}[it.type];
  return `<div class="item"><span>${ic} ${it.name}</span>${own?`<button class="sec" onclick="act('equip','${it.id}')">${eq?'✓ on (remove)':'Equip'}</button>`:`<button onclick="act('buy','${it.id}')">${price(it.cost)}</button>`}</div>`;}
 const VIEWS={
