@@ -297,6 +297,15 @@ function agentSummary() {
       coinsSold: sold.reduce((n, t) => n + t.coins, 0), settlements: mine.length, transfers: sold.length };
   });
 }
+// Notifications. Anything that asks something of a player, or that a player would want to know
+// about, is written to his notes: a relationship request, an accepted one, a gift, a prize.
+const BONDNAME = { love: 'love ❤️', friend: 'friend 🤝', brother: 'brother 🫂' };
+const note = (to, kind, text, from) => {
+  if (!to) return;
+  E.ensure(to);
+  (to.notes = to.notes || []).push({ at: Date.now(), kind, text: String(text || '').slice(0, 160), from: from || null, read: false });
+  if (to.notes.length > 100) to.notes = to.notes.slice(-100);
+};
 // The agent tree. The owner adds and removes agents; an approved agent may add sub-agents under
 // himself. Every add and remove is written to the agent log, and the owner can read the whole log.
 const isAgent = x => !!(x && x.agent && x.agent.status === 'approved');
@@ -555,6 +564,7 @@ function ecoApi(url, b, res) {
     u.coins -= price; u.wealth += price; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(price / 20)); burnCoins(price);
     t.yakut += price; // the same gift path: the receiver gets the value in yakut
     noteGift(t, u, 'bond_' + type, price);
+    note(t, 'bond', u.username + ' made you ' + (BONDNAME[type] || type), u.username); // the other person hears about it
     t.charm += Math.floor(price * 0.7); t.diamonds += Math.floor(price * 0.7);
     const since = Date.now();
     u.bonds.push({ with: t.username, type, since }); t.bonds.push({ with: u.username, type, since });
@@ -570,8 +580,8 @@ function ecoApi(url, b, res) {
     if (op === 'propose_old') { if (!t || t === u) return bad('user_not_found'); if (blockedEither(t, u)) return bad('blocked'); E.ensure(t); if (!TYPES.includes(b.type)) return bad('bad_type');
       if (u.bonds.some(x => x.with === t.username)) return bad('already_bonded'); if (t.bondReq.some(x => x.from === u.username)) return bad('already_sent');
       if (u.bonds.length >= 6 || t.bonds.length >= 6) return bad('too_many_bonds'); if (b.type === 'love' && (u.bonds.some(x => x.type === 'love') || t.bonds.some(x => x.type === 'love'))) return bad('already_has_love_bond');
-      t.bondReq.push({ from: u.username, type: b.type }); return ok(); }
-    if (op === 'accept' || op === 'decline') { const q = u.bondReq.find(x => x.from === b.username); if (!q) return bad('no_request'); u.bondReq = u.bondReq.filter(x => x !== q); const f = dbUser(q.from);
+      t.bondReq.push({ from: u.username, type: b.type }); note(t, 'bond', u.username + ' asks to be your ' + (BONDNAME[b.type] || b.type), u.username); return ok(); }
+    if (op === 'accept' || op === 'decline') { const q = u.bondReq.find(x => x.from === b.username); if (!q) return bad('no_request'); { const f = dbUser(q.from); if (f) note(f, 'bond', op === 'accept' ? u.username + ' accepted your ' + (BONDNAME[q.type] || q.type) : u.username + ' declined your ' + (BONDNAME[q.type] || q.type), u.username); } u.bondReq = u.bondReq.filter(x => x !== q); const f = dbUser(q.from);
       if (op === 'accept' && f) { E.ensure(f); if (u.bonds.some(x => x.with === f.username) || (q.type === 'love' && (u.bonds.some(x => x.type === 'love') || f.bonds.some(x => x.type === 'love')))) return ok(); const since = Date.now(); u.bonds.push({ with: f.username, type: q.type, since }); f.bonds.push({ with: u.username, type: q.type, since }); }
       return ok(); }
     if (op === 'remove') { u.bonds = u.bonds.filter(x => x.with !== b.username); if (t) { E.ensure(t); t.bonds = t.bonds.filter(x => x.with !== u.username); } return ok(); }
@@ -622,10 +632,24 @@ function ecoApi(url, b, res) {
     (db.conversions = db.conversions || []).push({ at: Date.now(), user: u.username, yakut: n, coins, toOwner, burned, pct, mode });
     save(); return ok({ yakut: u.yakut, coins, toOwner, burned, pct, supply: supplyInfo() });
   }
+  if (A === 'notes') {
+    const list = (u.notes || []).slice(-40).reverse();
+    if (b.read) { (u.notes || []).forEach(n => { n.read = true; }); save(); }
+    return ok({ notes: list, unread: (u.notes || []).filter(n => !n.read).length });
+  }
   if (A === 'top') {
-    const all = Object.values(db.users).filter(x => !x.banned);
-    const by = k => all.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0)).slice(0, 10).map(x => ({ username: x.username, avatar: x.avatar, value: x[k] || 0 }));
-    return send(res, 200, { charm: by('charm'), wealth: by('wealth'), coins: by('coins') });
+    const all = Object.values(db.users).filter(x => !x.banned && !(x.agent && x.agent.status === 'approved'));
+    const key = u.username.toLowerCase();
+    const board = f => {
+      const rows = all.map(x => ({ username: x.username, avatar: x.avatar, value: f(x) || 0 })).sort((a, b) => b.value - a.value);
+      const at = rows.findIndex(r => String(r.username).toLowerCase() === key);
+      return { rows: rows.slice(0, 10), me: at >= 0 ? { rank: at + 1, value: rows[at].value, of: rows.length } : null };
+    };
+    return send(res, 200, {
+      charm: board(x => x.charm), wealth: board(x => x.wealth), coins: board(x => x.coins),
+      yakut: board(x => x.yakut), gifts: board(x => (x.stats || {}).giftsSent),
+      won: board(x => x.winnings), games: board(x => (x.stats || {}).played)
+    });
   }
   if (A === 'agents') { const key = u.username.toLowerCase(); const approved = isAgent(u);
     return send(res, 200, { agents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'approved' && !x.banned).map(x => ({ username: x.username, avatar: x.avatar, contact: x.agent.contact })), me: E.me(u), mine: u.agent ? Object.assign({}, u.agent, { wallet: u.wallet || 0 }) : null, exchange: process.env.ALLOW_DIAMOND_EXCHANGE === '1',

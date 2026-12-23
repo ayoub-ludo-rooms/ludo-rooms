@@ -326,6 +326,8 @@ function jkPlay(pawn){
 function jkSwap(seat,pawn){if(jkSel==null)return;api('jk/play',{card:jkSel,pawn:jkSelPawn(),kind:'swap',withSeat:seat,withPawn:pawn});jkSel=null;}
 function jkSelPawn(){const j=S.jk;if(!j)return 0;for(let i=0;i<4;i++)if(j.pawns[S.you][i]>=0&&j.pawns[S.you][i]<68)return i;return 0;}
 
+let topBoard='charm';
+function topTab(k){topBoard=k;VIEWS.top();}
 // ---- liar's dice ----
 let lrBid={count:1,face:1};
 const LRFACE=['','1','2','3','4','5','6'];
@@ -502,7 +504,7 @@ async function authModes(){try{const r=await api('auth/config');if(!r||r.error)r
  const tb=document.getElementById('testbox'); if(tb) tb.style.display=r.test?'block':'none';
  if(fb)fb.style.display=r.facebook?'inline-block':'none';
 }catch(e){}}
-function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`🪙 ${m.coins}${(m.winnings||0)>0?' · 🏆 '+m.winnings:''} · 🔺 ${m.yakut||0} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
+function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`${(m.unread||0)>0?'🔔 '+m.unread+' · ':''}🪙 ${m.coins}${(m.winnings||0)>0?' · 🏆 '+m.winnings:''} · 🔺 ${m.yakut||0} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}
 let openProfile=null;let giftOpen=false;
 async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)return;ECO=r;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;$('adminbtn').style.display=r.isAdmin?'inline-block':'none';updateWallet();draw();if((r.me.bondReq||[]).length)toast('🤝 '+r.me.bondReq.length+' relationship request(s): Bonds');if(openProfile&&document.querySelector('.modal'))profileCard(openProfile);}
 async function ecoCall(op,b){const r=await api('eco/'+op,b);if(r.error){toast('⚠ '+r.error);return r;}if(r.me){ECO.me=r.me;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;updateWallet();draw();}return r;}
@@ -518,7 +520,20 @@ const VIEWS={
  const rel=['love','friend','brother'].map(t=>'<div class="gift" title="'+esc(BOND[t].en)+'" onclick="sendBond(document.getElementById(\'gu\').value,\''+t+'\')"><b>'+BOND[t].e+'</b>'+BOND[t].ar+'<br>'+kc(pr[t])+'🪙</div>').join('');
  const tile=g=>'<div class="gift'+(g.kind==='mult'?' mult':'')+'" title="'+g.cost+' coins'+(g.kind==='mult'?', the receiver gets '+(g.recvPct/10)+' of it':', the receiver gets all of it')+'" onclick="sendUserGift(\''+g.id+'\')"><b>'+g.emoji+'</b>'+esc(g.name)+'<br>'+kc(g.cost)+'🪙'+(g.kind==='mult'?'<div class="mrecv">→ 1/10</div>':'')+'</div>';
  modal('🎁 Gifts (🪙 '+m.coins+')','<input id="gu" placeholder="username / اسم المستخدم"><div class="grid">'+ECO.gifts.filter(g=>g.kind!=='mult'&&!g.season).map(tile).join('')+'</div><b>🎰 Multiplier gifts</b><div class="small">The tile says its value; the receiver gets one tenth of it. Rarely you get 5x or 10x back.</div><div class="grid">'+ECO.gifts.filter(g=>g.kind==='mult').map(tile).join('')+'</div>'+(ECO.gifts.some(g=>g.season)?'<b>🎉 '+esc((ECO.season||{}).label||'Season')+'</b><div class="grid">'+ECO.gifts.filter(g=>g.season).map(tile).join('')+'</div>':'')+'<b>💞 Relationship gifts</b><div class="grid">'+rel+'</div><p class="small">Tap a gift after typing the username. The receiver gets the full value as 🔺 yakut. Rarely a gift pays you back a multiple of its value: watch for the banner. 💎 Diamonds: '+m.diamonds+'.</p>');},
- async top(){const r=await api('eco/top');if(r.error)return toast(r.error);const list=arr=>arr.map((x,i)=>`<div class="item"><span>${i+1}. ${x.avatar||'🙂'} ${esc(x.username)}</span><b>${x.value}</b></div>`).join('')||'-';modal('🏆 Top',`<b>⭐ Charm</b>${list(r.charm)}<br><b>💎 Wealth</b>${list(r.wealth)}<br><b>🪙 Coins</b>${list(r.coins)}`);},
+ async notes(){const r=await api('eco/notes',{read:true});if(r.error)return toast(r.error);
+  const rows=(r.notes||[]).map(n=>`<div class="item" style="${n.read?'opacity:.65':''}"><span>${n.kind==='bond'?'🤝':(n.kind==='gift'?'🎁':'🔔')} ${esc(n.text)}</span><span class="small">${new Date(n.at).toLocaleString()}</span></div>`).join('')||'<div class="small">لا شي جديد / nothing new</div>';
+  modal('🔔 Notifications',rows+'<div class="row" style="margin-top:8px"><button onclick="closeModal();act(\'view\',\'bonds\')">🤝 Relationships</button></div>');
+  if(ECO&&ECO.me)ECO.me.unread=0;updateWallet();},
+ async top(){const r=await api('eco/top');if(r.error)return toast(r.error);
+  const BOARDS=[['charm','⭐ Charm'],['wealth','💎 Wealth'],['coins','🪙 Coins'],['yakut','🔺 Yakut'],['gifts','🎁 Gifts given'],['won','🏆 Winnings'],['games','🎮 Games played']];
+  const medal=i=>i===0?'🥇':(i===1?'🥈':(i===2?'🥉':(i+1)+'.'));
+  const me=(ECO&&MEU)?String(MEU).toLowerCase():'';
+  const list=b=>(b.rows||[]).map((x,i)=>`<div class="item" style="${String(x.username).toLowerCase()===me?'background:#2a1f4a;border-radius:8px':''}"><span>${medal(i)} ${x.avatar||'🙂'} ${esc(x.username)}${String(x.username).toLowerCase()===me?' ★':''}</span><b>${x.value}</b></div>`).join('')||'-';
+  const tab=k=>BOARDS.map(([id,label])=>`<span class="pill" style="${id===k?'outline:3px solid #fff':''};margin:2px" onclick="topTab('${id}')">${label}</span>`).join('');
+  const cur=r[topBoard]?r[topBoard]:r.charm;
+  modal('🏆 Top',tab(topBoard)+'<div style="margin:8px 0">'+list(cur)+'</div>'+(cur&&cur.me?`<div class="small">ترتيبك / your rank: #${cur.me.rank} of ${cur.me.of} · ${cur.me.value}</div>`:''));
+},
+
  shop(){const g=t=>ECO.shop.filter(i=>i.type===t).map(i=>itemRow(i)).join('');modal('🛍️ Shop (🪙 '+ECO.me.coins+')','<b>Board themes</b>'+g('theme')+'<br><b>Avatar frames</b>'+g('frame')+'<br><b>Chat bubbles</b>'+g('bubble')+'<p class="small">You can also gift frames, bubbles and themes to friends from inside a room (🎁 Gift).</p>');},
  bag(){const own=ECO.shop.filter(i=>ECO.me.inv.includes(i.id));modal('🎒 Backpack',own.map(i=>itemRow(i)).join('')||'-');},
  vip(){const m=ECO.me;modal('👑 VIP',(m.vip.lvl?`<p>VIP ${m.vip.lvl} until ${new Date(m.vip.until).toLocaleDateString()}</p>`:'')+ECO.vipTiers.map(t=>`<div class="item"><span style="color:${t.color}">👑 VIP ${t.lvl} · 30 days · +${t.lvl*50}% daily bonus, colored crown</span><button onclick="act('vip',${t.lvl})">${t.cost} 🪙</button></div>`).join(''));},

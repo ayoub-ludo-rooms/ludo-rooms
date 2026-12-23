@@ -230,6 +230,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const agLog2 = await post('/api/admin/agentlog', { auth: agAdm });
   ok('the removals are in the log too', (agLog2.log || []).filter(x => x.action === 'remove').length >= 2, JSON.stringify((agLog2.log || []).filter(x => x.action === 'remove').slice(0, 3)));
 
+  // ---- notifications and the leaderboard ----
+  const ntA = 'nta' + Math.floor(Math.random() * 1e6), ntB = 'ntb' + Math.floor(Math.random() * 1e6);
+  const ntAAuth = (await post('/api/register', { username: ntA, password: 'secret123' })).auth;
+  const ntBAuth = (await post('/api/register', { username: ntB, password: 'secret123' })).auth;
+  const ntAdm = (await post('/api/auth/test', { admin: true })).auth;
+  await post('/api/admin/grant', { auth: ntAdm, username: ntA, coins: 500000 });
+  const ntBond = await post('/api/eco/bondgift', { auth: ntAAuth, username: ntB, type: 'friend' });
+  const ntNotes = await post('/api/eco/notes', { auth: ntBAuth });
+  ok('a relationship gift lands in the other player\'s notifications', ntBond.ok === true && (ntNotes.notes || []).some(n => n.kind === 'bond' && /made you friend/.test(n.text)), JSON.stringify({ bond: ntBond.error, first: (ntNotes.notes || [])[0] }));
+  ok('and it counts as unread', (ntNotes.unread || 0) >= 1, String(ntNotes.unread));
+  const ntRead = await post('/api/eco/notes', { auth: ntBAuth, read: true });
+  const ntAfter = await post('/api/eco/notes', { auth: ntBAuth });
+  ok('reading them clears the badge', (ntAfter.unread || 0) === 0, String(ntAfter.unread));
+  ok('the note says who it came from', (ntNotes.notes || []).some(n => n.from === ntA && n.kind === 'bond'), JSON.stringify((ntNotes.notes || [])[0]));
+  const tb = await post('/api/eco/top', { auth: ntAAuth });
+  ok('the leaderboard has seven boards, each with my rank', ['charm','wealth','coins','yakut','gifts','won','games'].every(k => tb[k] && Array.isArray(tb[k].rows)) && !!tb.coins.me && typeof tb.coins.me.rank === 'number', JSON.stringify(tb.coins.me));
+
   // ---- dominoes: 2 players, 4 players, and the 3-player refusal ----
   const d2 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: true, chairs: 8 });
   await post('/api/join', { code: d2.code, auth: auth2, name: uname2 });

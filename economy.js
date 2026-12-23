@@ -84,7 +84,7 @@ function publicInfo(u) {
 function me(u) {
   ensure(u); medals(u);
   const supLvl = levelOf(u.giftSpent, LEVELS.support), supSpent = u.giftSpent || 0, supNext = LEVELS.support[supLvl - 1];
-  return { winnings: u.winnings || 0, support: { level: supLvl, spent: supSpent, next: supNext == null ? null : supNext, left: supNext == null ? 0 : Math.max(0, supNext - supSpent) }, coins: u.coins, yakut: u.yakut, locked: u.locked, diamonds: u.diamonds, xp: u.xp, level: lvlOf(u.xp, 50), nextXp: 50 * Math.pow(lvlOf(u.xp, 50), 2), wealth: u.wealth, wealthLvl: lvlOf(u.wealth, 500), charm: u.charm, charmLvl: lvlOf(u.charm, 500),
+  return { unread: (u.notes || []).filter(n => !n.read).length, winnings: u.winnings || 0, support: { level: supLvl, spent: supSpent, next: supNext == null ? null : supNext, left: supNext == null ? 0 : Math.max(0, supNext - supSpent) }, coins: u.coins, yakut: u.yakut, locked: u.locked, diamonds: u.diamonds, xp: u.xp, level: lvlOf(u.xp, 50), nextXp: 50 * Math.pow(lvlOf(u.xp, 50), 2), wealth: u.wealth, wealthLvl: lvlOf(u.wealth, 500), charm: u.charm, charmLvl: lvlOf(u.charm, 500),
     streak: u.streak, dailyDone: u.lastDaily === day(), vip: { lvl: vipLvl(u), until: u.vip.until }, medals: u.medals.map(id => { const m = MEDALS.find(x => x.id === id); return { id, name: m.name, emoji: m.emoji }; }),
     allMedals: MEDALS.map(m => ({ id: m.id, name: m.name, emoji: m.emoji })), inv: u.inv, eq: u.eq, cp: u.cp, cpReq: u.cpReq, bonds: u.bonds, bondReq: u.bondReq, stats: u.stats,
     tasks: TASKS.map(t => ({ id: t.id, need: t.need, reward: t.reward, have: Math.min(u.tasks[t.key], t.need), claimed: u.tasks.claimed.includes(t.id) })),
