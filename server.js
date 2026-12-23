@@ -499,13 +499,18 @@ function ecoApi(url, b, res) {
       const n = Math.floor(+raw); if (!(n >= 0) || n > 1e12) return bad('bad_cap');
       s.cap = n; save(); return send(res, 200, { ok: true, supply: supplyInfo() });
     }
-    if (!t && A !== 'dismiss' && A !== 'agentlog') return bad('user_not_found');
+    if (!t && A !== 'dismiss' && A !== 'agentlog' && A !== 'dbdemo') return bad('user_not_found');
     if (A === 'ban') { t.banned = !!b.on; if (b.on) for (const k of Object.keys(db.sessions)) if (db.sessions[k] === t.username.toLowerCase()) delete db.sessions[k]; save(); return send(res, 200, { ok: true }); }
     if (A === 'grant') { E.ensure(t); const n = Math.max(-1e12, Math.min(1e12, parseInt(b.coins) || 0)); if (n > 0 && !mintTo(t, n)) return bad('coin_cap_reached'); if (n < 0) { t.coins += n; const sp = supply(); sp.issued = Math.max(0, (sp.issued || 0) + n); } save(); return send(res, 200, { ok: true, coins: t.coins, supply: supplyInfo() }); }
     if (A === 'agent') { E.ensure(t); if (!t.agent) return bad('no_application'); t.agent.status = b.approve ? 'approved' : 'rejected'; agentLog(u.username, b.approve ? 'approve' : 'reject', t.username, t.agent.parent || null); save(); return send(res, 200, { ok: true }); }
     if (A === 'agentadd') { const r2 = makeAgent(b.username, b.contact, b.parent, u.username); if (r2.error) return bad(r2.error); save(); return send(res, 200, { ok: true, agents: agentSummary() }); }
     if (A === 'agentremove') { const r2 = dropAgent(b.username, u.username); if (r2.error) return bad(r2.error); save(); return send(res, 200, { ok: true, agents: agentSummary() }); }
     if (A === 'agentlog') return send(res, 200, { ok: true, log: (db.agentLog || []).slice(-200).reverse() });
+    if (A === 'dbdemo') { // give the demo its own database, a copy of this one, and report what moved
+      return store.cloneTo(process.env.DEMO_DB_NAME || 'ludo_demo')
+        .then(r2 => r2.error ? bad(r2.error) : send(res, 200, Object.assign({ ok: true }, r2, { now: store.status() })))
+        .catch(e => send(res, 500, { error: 'clone_failed', detail: e.message }));
+    }
     if (A === 'dismiss') { db.reports.splice(parseInt(b.index), 1); save(); return send(res, 200, { ok: true }); }
     if (A === 'deluser') { // removes the account, its sessions, its room seats, and every reference to it
       if (t.agent && t.agent.status === 'approved' && (t.wallet || 0) > 0 && !b.force) return bad('wallet_not_empty'); // deleting him would destroy coins the owner paid for

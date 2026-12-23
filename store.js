@@ -14,11 +14,19 @@ let pool = null;
 let mode = 'file';
 let loaded = false;
 
+// The demo runs on its own database. DATABASE_NAME swaps the database inside the connection
+// string, so the same server can be pointed at the demo store without touching the credentials.
+function connStr() {
+  const u = process.env.DATABASE_URL;
+  if (!u || !process.env.DATABASE_NAME) return u;
+  try { const p = new URL(u); p.pathname = '/' + process.env.DATABASE_NAME; return p.toString(); } catch { return u; }
+}
+
 async function init() {
   if (process.env.DATABASE_URL) {
     const { Pool } = require('pg');
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: connStr(),
       max: 3,
       idleTimeoutMillis: 20000,
       connectionTimeoutMillis: 10000,
@@ -160,4 +168,45 @@ function status() {
 
 async function close() { if (pool) { try { await pool.end(); } catch {} } }
 
-module.exports = { init, load, save, flush, status, close };
+// Copy every row of the live store into another database on the same server, creating it if needed.
+// Used once to give the demo its own store; the persistent one stays as it was.
+async function cloneTo(target) {
+  if (mode !== 'postgres') return { error: 'file_mode' };
+  if (!/^[a-z_][a-z0-9_]{0,40}$/.test(String(target || ''))) return { error: 'bad_name' };
+  const { Client } = require('pg');
+  const base = new URL(process.env.DATABASE_URL);
+  const maint = new URL(base.toString()); maint.pathname = '/postgres';
+  const m = new Client({ connectionString: maint.toString() });
+  await m.connect();
+  try {
+    const has = await m.query('select 1 from pg_database where datname=$1', [target]);
+    if (!has.rowCount) await m.query('create database ' + target);
+  } finally { await m.end(); }
+  const dest = new URL(base.toString()); dest.pathname = '/' + target;
+  const d = new Client({ connectionString: dest.toString() });
+  await d.connect();
+  const DDL = [
+    'create table if not exists users (username text primary key, data jsonb not null, updated_at timestamptz not null default now())',
+    'create table if not exists sessions (token text primary key, username text not null, created_at timestamptz not null default now())',
+    'create table if not exists rooms (code text primary key, data jsonb not null, updated_at timestamptz not null default now())',
+    'create table if not exists meta (key text primary key, value jsonb not null)'
+  ];
+  const KEY = { users: 'username', sessions: 'token', rooms: 'code', meta: 'key' };
+  const counts = {};
+  try {
+    for (const q of DDL) await d.query(q);
+    for (const t of Object.keys(KEY)) {
+      const rows = await pool.query('select * from ' + t);
+      counts[t] = rows.rowCount;
+      for (const row of rows.rows) {
+        const cols = Object.keys(row);
+        const ph = cols.map((_, i) => '$' + (i + 1)).join(',');
+        const sets = cols.filter(c => c !== KEY[t]).map(c => c + '=excluded.' + c).join(',');
+        await d.query(`insert into ${t} (${cols.join(',')}) values (${ph}) on conflict (${KEY[t]}) do update set ${sets || KEY[t] + '=excluded.' + KEY[t]}`, cols.map(c => row[c]));
+      }
+    }
+  } finally { await d.end(); }
+  return { ok: true, database: target, counts };
+}
+
+module.exports = { cloneTo, init, load, save, flush, status, close };
