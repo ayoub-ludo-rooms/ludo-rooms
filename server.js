@@ -311,8 +311,8 @@ const note = (to, kind, text, from) => {
 const isAgent = x => !!(x && x.agent && x.agent.status === 'approved');
 const subAgentsOf = name => Object.values(db.users).filter(x => x.agent && x.agent.parent === String(name).toLowerCase() && x.agent.status === 'approved')
   .map(x => ({ username: x.username, contact: x.agent.contact || '', wallet: x.wallet || 0 }));
-const agentLog = (by, action, target, parent) => {
-  (db.agentLog = db.agentLog || []).push({ at: Date.now(), by, action, target, parent: parent || null });
+const agentLog = (by, action, target, parent, extra) => {
+  (db.agentLog = db.agentLog || []).push(Object.assign({ at: Date.now(), by, action, target, parent: parent || null }, extra || {}));
   if (db.agentLog.length > 500) db.agentLog = db.agentLog.slice(-500);
 };
 function makeAgent(name, contact, parent, by) {
@@ -670,6 +670,19 @@ function ecoApi(url, b, res) {
     return bad('bad_action');
   }
   if (A === 'agentapply') { if (u.agent && u.agent.status !== 'rejected') return bad('already_applied'); const ct = String(b.contact || '').trim().slice(0, 100); if (ct.length < 3) return bad('contact_required'); u.agent = { status: 'pending', contact: ct, at: Date.now() }; return ok(); }
+  if (A === 'subgrant') { // an agent passes coins from his own wallet to an agent under him
+    const t = dbUser(b.username), n = Math.floor(+b.coins);
+    if (!isAgent(u)) return bad('agents_only');
+    if (!t || t === u) return bad('bad_target');
+    if (!(n >= 1)) return bad('bad_amount');
+    if (!isAgent(t) || t.agent.parent !== u.username.toLowerCase()) return bad('not_your_subagent');
+    if ((u.wallet || 0) < n) return bad('not_enough_wallet_coins');
+    E.ensure(t); u.wallet -= n; t.wallet = (t.wallet || 0) + n; E.fix(u);
+    agentLog(u.username, 'coins', t.username, u.username, { coins: n });
+    (db.subgrants = db.subgrants || []).push({ at: Date.now(), from: u.username, to: t.username, coins: n, walletAfter: u.wallet });
+    save();
+    return ok({ to: t.username, coins: n, wallet: u.wallet, subagents: subAgentsOf(u.username) });
+  }
   if (A === 'transfer') { // agents sell coins to users; money changes hands outside the app. The app never moves or pays real money.
     const t = dbUser(b.to), n = Math.floor(+b.coins); const isAgent = x => x.agent && x.agent.status === 'approved';
     if (!t || t === u) return bad('bad_target'); if (!(n >= 1)) return bad('bad_amount');

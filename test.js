@@ -247,6 +247,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const tb = await post('/api/eco/top', { auth: ntAAuth });
   ok('the leaderboard has seven boards, each with my rank', ['charm','wealth','coins','yakut','gifts','won','games'].every(k => tb[k] && Array.isArray(tb[k].rows)) && !!tb.coins.me && typeof tb.coins.me.rank === 'number', JSON.stringify(tb.coins.me));
 
+  // ---- an agent passes coins from his wallet to an agent under him ----
+  const saAdm = (await post('/api/auth/test', { admin: true })).auth;
+  const saTop = 'sat' + Math.floor(Math.random() * 1e6), saSub = 'sas' + Math.floor(Math.random() * 1e6);
+  await post('/api/register', { username: saTop, password: 'secret123' });
+  await post('/api/register', { username: saSub, password: 'secret123' });
+  await post('/api/admin/agentadd', { auth: saAdm, username: saTop, contact: 't@example.com' });
+  const saTopAuth = (await post('/api/login', { username: saTop, password: 'secret123' })).auth;
+  await post('/api/eco/subagent', { auth: saTopAuth, action: 'add', username: saSub, contact: 's@example.com' });
+  await post('/api/admin/settle', { auth: saAdm, agent: saTop, currency: 'MAD', amount: 100 }); // his wallet gets 130,000 coins
+  const saWallet = (await post('/api/eco/agents', { auth: saTopAuth })).history.wallet;
+  const saGive = await post('/api/eco/subgrant', { auth: saTopAuth, username: saSub, coins: 5000 });
+  ok('an agent can pass coins from his wallet to his sub-agent', saGive.ok === true && saGive.wallet === saWallet - 5000, JSON.stringify({ before: saWallet, after: saGive.wallet }));
+  const saSubWallet = (await post('/api/eco/agents', { auth: (await post('/api/login', { username: saSub, password: 'secret123' })).auth })).history.wallet;
+  ok('the sub-agent wallet actually went up by that much', saSubWallet === 5000, String(saSubWallet));
+  const saLog = await post('/api/admin/agentlog', { auth: saAdm });
+  ok('the pass is in the agent log with the amount', (saLog.log || []).some(x => x.action === 'coins' && x.target === saSub && x.coins === 5000), JSON.stringify((saLog.log || [])[0]));
+  const saTooMuch = await post('/api/eco/subgrant', { auth: saTopAuth, username: saSub, coins: 999999999 });
+  ok('he cannot pass coins he does not have in the wallet', saTooMuch.error === 'not_enough_wallet_coins', saTooMuch.error);
+  const saOutsider = await post('/api/eco/subgrant', { auth: saTopAuth, username: agTop, coins: 10 });
+  ok('and he cannot pass coins to an agent who is not under him', saOutsider.error === 'not_your_subagent', saOutsider.error);
+
   // ---- dominoes: 2 players, 4 players, and the 3-player refusal ----
   const d2 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: true, chairs: 8 });
   await post('/api/join', { code: d2.code, auth: auth2, name: uname2 });

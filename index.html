@@ -546,7 +546,7 @@ const VIEWS={
   let s='<p class="small">Official rates: 1 MAD = '+rt.buyCoinsPerMAD+' coins when you buy, 1 MAD = '+rt.sellCoinsPerMAD+' coins when you sell back. Deal with an approved agent; payment is arranged with him, outside this app.</p>';
   s+=r.agents.map(a=>'<div class="item"><span>'+a.avatar+' '+esc(a.username)+(a.parent?' <span class="small">↳ '+esc(a.parent)+'</span>':'')+'</span><span class="small">'+esc(a.contact)+'</span></div>').join('')||'<div class="small">No agents yet</div>';
   if((r.subagents||[]).length||(r.history)){s+='<br><b>↳ My sub-agents</b>'+((r.subagents||[]).map(x=>`<div class="item"><span>${esc(x.username)} <span class="small">${esc(x.contact||'')}</span></span><span><button class="sec" onclick="subAgent('remove','${esc(x.username)}')">Remove</button></span></div>`).join('')||'<div class="small">None yet</div>');
-    s+='<div class="row"><input id="sn" placeholder="username"><input id="sc" placeholder="contact"><button onclick="subAgent(&#39;add&#39;)">Add sub-agent</button></div><div class="small">A sub-agent sells coins like you do, under your name. He cannot add agents of his own.</div>';}
+    s+='<div class="row"><input id="sn" placeholder="username"><input id="sc" placeholder="contact"><button onclick="subAgent(&#39;add&#39;)">Add sub-agent</button></div><div class="row"><input id="sg" placeholder="username"><input id="sgc" placeholder="coins"><button onclick="subGrant()">Pass coins</button></div><div class="small">Passing coins moves them from your wallet to his wallet, and it is written in the agent log.</div><div class="small">A sub-agent sells coins like you do, under your name. He cannot add agents of his own.</div>';}
   if((r.myLog||[]).length){s+='<br><b>📜 My agent log</b>'+r.myLog.map(x=>`<div class="small">${new Date(x.at).toLocaleDateString()} · ${esc(x.by)} ${x.action} ${esc(x.target)}</div>`).join('');}
   s+='<hr>';
   if(h){s+='<b>🪙 My wallet: '+h.wallet+' coins</b><div class="small">Coins reach your wallet only when the owner records a settlement with you. Selling to players spends from the wallet, never from your playing coins.</div>';
@@ -604,6 +604,12 @@ async function admAgent(op,name){
  if(op==='add'){const r=await api('admin/agentadd',{username:(n||{}).value,contact:(c||{}).value,parent:((p||{}).value||'').trim()||undefined});if(r.error)return toast('⚠ '+r.error);toast('✅ '+((n||{}).value)+' is an agent');}
  else {const r=await api('admin/agentremove',{username:name});if(r.error)return toast('⚠ '+r.error);toast('✅ '+name+' removed');}
  act('view','admin');
+}
+async function subGrant(){
+ const w=document.getElementById('sg'), c=document.getElementById('sgc');
+ const r=await api('eco/subgrant',{username:(w||{}).value,coins:+(c||{}).value||0});
+ if(r.error)return toast('⚠ '+r.error);
+ toast('✅ '+(w||{}).value+' got '+(c||{}).value+' coins');act('view','agents');
 }
 async function subAgent(op,name){
  const n=document.getElementById('sn'), c=document.getElementById('sc');
