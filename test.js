@@ -150,6 +150,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // ---- Jackaroo: cards drive the pawns, and a staked table pays into the winnings pot ----
   const jkReg = await post('/api/register', { username: 'jkr' + Math.floor(Math.random() * 1e6), password: 'secret123' });
   const jkAuth = jkReg.auth;
+  const admJK = (await post('/api/auth/test', { admin: true })).auth;
+  for (const who of [uname, uname2, jkReg.username]) await post('/api/admin/grant', { auth: admJK, username: who, coins: 500 }); // stakes come from bought coins, so the pot stays out of it
   const potJK = { a: (await post('/api/eco/me', { auth })).me.winnings || 0, b: (await post('/api/eco/me', { auth: auth2 })).me.winnings || 0, c: (await post('/api/eco/me', { auth: jkAuth })).me.winnings || 0 };
   const jkRoom = await post('/api/create', { auth, name: uname, type: 'jackaroo', stake: 100, public: false, chairs: 4 });
   ok('a Jackaroo table can be opened with a stake', !!jkRoom.code, JSON.stringify(jkRoom).slice(0, 80));
