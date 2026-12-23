@@ -118,6 +118,58 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const coinsAfterStake = (await post('/api/eco/me', { auth })).me.coins;
   ok('stake room created with escrow', !!st2.code && coinsAfterStake === coinsBeforeStake - 100, coinsBeforeStake + ' -> ' + coinsAfterStake);
 
+  // ---- a staked game pays into the winnings pot, never back into bought coins ----
+  const j2 = await post('/api/join', { code: st2.code, auth: auth2, name: uname2 });
+  ok('second player joined the stake room and paid the stake', !!j2.token, JSON.stringify(j2));
+  await post('/api/start', { code: st2.code, token: st2.token });
+  let SS = null;
+  for (let i = 0; i < 4000; i++) {
+    const r = await post('/api/poll', { code: st2.code, token: st2.token });
+    if (r.state) { SS = r.state; if (SS.status === 'finished') break; }
+    await sleep(8);
+  }
+  ok('the staked game finished', SS && SS.status === 'finished', SS && SS.status);
+  const ecoW1 = await post('/api/eco/me', { auth }), ecoW2 = await post('/api/eco/me', { auth: auth2 });
+  const wonTotal = (ecoW1.me.winnings || 0) + (ecoW2.me.winnings || 0);
+  ok('the pot lands in the winner\'s winnings pot, 180 of the 200 staked', wonTotal === 180, 'winnings ' + wonTotal + ' (' + ecoW1.me.winnings + ' + ' + ecoW2.me.winnings + ')');
+  const ovW = await post('/api/admin/overview', { auth: (await post('/api/auth/test', { admin: true })).auth });
+  ok('the owner sees the winnings pot apart from bought coins', (ovW.winningsOutstanding || 0) >= 180, String(ovW.winningsOutstanding));
+  // winnings can be spent in the app: a gift paid from the pot with no bought coins left
+  const wA = ecoW1.me.winnings > 0 ? auth : auth2;
+  const wUser = ecoW1.me.winnings > 0 ? uname : uname2;
+  const admW = (await post('/api/auth/test', { admin: true })).auth;
+  const potBefore = await post('/api/eco/me', { auth: wA });
+  await post('/api/admin/grant', { auth: admW, username: wUser, coins: -(potBefore.me.coins || 0) }); // no bought coins left at all
+  const zeroed = await post('/api/eco/me', { auth: wA });
+  ok('bought coins are spent first, and the winnings pot is untouched by spending', zeroed.me.coins === 0 && (zeroed.me.winnings || 0) === potBefore.me.winnings, 'coins ' + zeroed.me.coins + ' winnings ' + zeroed.me.winnings);
+  const giftFromPot = await post('/api/eco/giftuser', { auth: wA, username: wUser, gift: 'g5', qty: 1 });
+  const afterGift = await post('/api/eco/me', { auth: wA });
+  ok('a gift is paid from the winnings pot once bought coins are gone', giftFromPot.ok === true && (afterGift.me.winnings || 0) === potBefore.me.winnings - 5, JSON.stringify({ winnings: afterGift.me.winnings, before: potBefore.me.winnings }));
+
+  // ---- Jackaroo: cards drive the pawns, and a staked table pays into the winnings pot ----
+  // ---- Jackaroo: cards drive the pawns, and a staked table pays into the winnings pot ----
+  const jkReg = await post('/api/register', { username: 'jkr' + Math.floor(Math.random() * 1e6), password: 'secret123' });
+  const jkAuth = jkReg.auth;
+  const potJK = { a: (await post('/api/eco/me', { auth })).me.winnings || 0, b: (await post('/api/eco/me', { auth: auth2 })).me.winnings || 0, c: (await post('/api/eco/me', { auth: jkAuth })).me.winnings || 0 };
+  const jkRoom = await post('/api/create', { auth, name: uname, type: 'jackaroo', stake: 100, public: false, chairs: 4 });
+  ok('a Jackaroo table can be opened with a stake', !!jkRoom.code, JSON.stringify(jkRoom).slice(0, 80));
+  const jkJoin = await post('/api/join', { code: jkRoom.code, auth: jkAuth, name: jkReg.username });
+  ok('a second player sits down at Jackaroo', !!jkJoin.token, JSON.stringify(jkJoin).slice(0, 80));
+  await post('/api/start', { code: jkRoom.code, token: jkRoom.token });
+  const jkFirst = await post('/api/poll', { code: jkRoom.code, token: jkRoom.token });
+  ok('each player is dealt four cards', !!jkFirst.state.jk && jkFirst.state.jk.hand.length === 4, JSON.stringify(jkFirst.state.jk && jkFirst.state.jk.counts));
+  let SJ = null;
+  for (let i = 0; i < 6000; i++) {
+    const r = await post('/api/poll', { code: jkRoom.code, token: jkRoom.token });
+    if (r.state) { SJ = r.state; if (SJ.status === 'finished') break; }
+    await sleep(8);
+  }
+  ok('the Jackaroo game reached a winner', SJ && SJ.status === 'finished' && SJ.winners && SJ.winners.length === 1, SJ && ('status=' + SJ.status + ' winner=' + JSON.stringify(SJ.winners)));
+  ok('the winner brought all four pawns home', SJ && SJ.jk && SJ.jk.pawns[SJ.jk.winner].every(p => p === 72), SJ && JSON.stringify(SJ.jk && SJ.jk.pawns));
+  const potAfter = { a: (await post('/api/eco/me', { auth })).me.winnings || 0, b: (await post('/api/eco/me', { auth: auth2 })).me.winnings || 0, c: (await post('/api/eco/me', { auth: jkAuth })).me.winnings || 0 };
+  const gains = [potAfter.a - potJK.a, potAfter.b - potJK.b, potAfter.c - potJK.c];
+  ok('the Jackaroo pot pays 180 into exactly one winnings pot', gains.filter(g => g === 180).length === 1 && gains.reduce((x, y) => x + y, 0) === 180, JSON.stringify(gains));
+
   // ---- dominoes: 2 players, 4 players, and the 3-player refusal ----
   const d2 = await post('/api/create', { auth, name: uname, type: 'dominoes', stake: 0, public: true, chairs: 8 });
   await post('/api/join', { code: d2.code, auth: auth2, name: uname2 });

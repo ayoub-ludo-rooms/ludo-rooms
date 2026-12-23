@@ -5,6 +5,7 @@ const E = require('./economy');
 const store = require('./store');
 const C = require('./cards');
 const D = require('./dominoes');
+const JK = require('./jackaroo');
 const ADMINS = (process.env.ADMIN_USERS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
 const PORT = process.env.PORT || 3000;
 // ---- Demo access gate -----------------------------------------------------
@@ -26,12 +27,12 @@ const userOf = tok => { const k = tok && db.sessions[tok]; const u = k && db.use
 const dbUser = name => name ? db.users[String(name).toLowerCase()] : null;
 const rooms = new Map();
 // Serialised room shape: everything a restarted server needs to put the room back.
-const roomData = r => ({ code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, cardAt: r.cardAt || 0, dom: r.dom || null, public: !!r.public, stake: r.stake || 0, chairs: r.chairs || 8, locked: r.locked || [], status: r.status, turn: r.turn, dice: r.dice, sixes: r.sixes || 0, movable: r.movable || [], pieces: r.pieces, winners: r.winners || [], log: r.log || '', awarded: !!r.awarded,
+const roomData = r => ({ code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, cardAt: r.cardAt || 0, dom: r.dom || null, jk: r.jk || null, public: !!r.public, stake: r.stake || 0, chairs: r.chairs || 8, locked: r.locked || [], status: r.status, turn: r.turn, dice: r.dice, sixes: r.sixes || 0, movable: r.movable || [], pieces: r.pieces, winners: r.winners || [], log: r.log || '', awarded: !!r.awarded,
   banned: r.banned || [], bannedUsers: r.bannedUsers || [], match: r.match || null,
   players: r.players.map(p => ({ token: p.token, name: p.name, avatar: p.avatar, user: p.user, seat: p.seat, bot: !!p.bot, host: !!p.host, cohost: !!p.cohost, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, finished: !!p.finished, hostMuted: !!p.hostMuted })),
   chat: r.chat.slice(-60), invites: r.invites || {}, last: r.last });
 function reviveRoom(d) {
-  return Object.assign({}, d, { type: d.type || 'ludo', dom: d.dom || null, clients: new Set(), timer: null, invites: d.invites || {}, chat: d.chat || [], locked: d.locked || [], movable: d.movable || [], winners: d.winners || [], sixes: d.sixes || 0,
+  return Object.assign({}, d, { type: d.type || 'ludo', dom: d.dom || null, jk: d.jk || null, clients: new Set(), timer: null, invites: d.invites || {}, chat: d.chat || [], locked: d.locked || [], movable: d.movable || [], winners: d.winners || [], sixes: d.sixes || 0,
     players: (d.players || []).map(p => Object.assign({}, p, { connected: false, voice: false, muted: false, queue: [], pollAt: 0 })) });
 }
 const rid = n => crypto.randomBytes(n).toString('hex');
@@ -46,6 +47,7 @@ const active = r => r.players.filter(p => !p.finished && !p.spec);
 function publicState(r, me) {
   return {
     code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, public: r.public, stake: r.stake,
+    jk: r.jk ? JK.view(r.jk, me ? me.seat : 0) : null,
     dom: r.dom ? { chain: r.dom.chain.slice(-60), ends: r.dom.ends, turn: r.dom.turn, boneyard: r.dom.boneyard.length, seats: r.dom.seats, passes: r.dom.passes, hand: me ? (r.dom.hand[me.seat] || []) : [], counts: Object.fromEntries(r.dom.seats.map(x => [x, (r.dom.hand[x] || []).length])) } : null, pot: r.stake * gp(r).length, locked: r.locked || [], chairs: r.chairs || 8, status: r.status, turn: r.turn, dice: r.dice, movable: r.movable, pieces: r.pieces, winners: r.winners, log: r.log,
     players: r.players.map(p => ({ seat: p.seat, name: p.name, avatar: p.avatar, voice: !!p.voice, muted: !!p.muted, user: p.user, ...E.publicInfo(dbUser(p.user)), bot: p.bot, host: p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, hostMuted: !!p.hostMuted, cohost: !!p.cohost, connected: p.bot || p.connected, finished: p.finished })),
     chat: r.chat.slice(-60), you: me ? me.seat : null
@@ -127,6 +129,21 @@ function domAuto(r, p) { // plays one turn for a bot or an idle player
   if (pr.blocked) return finishDom(r, pr.winner, 'blocked');
   nextDom(r);
 }
+function jkAuto(r, p) { // one card for a bot or an idle player
+  if (!r.jk || r.jk.over) return;
+  const seats = gp(r).map(x => x.seat).sort((a, b) => a - b);
+  const idx = seats.indexOf(p.seat);
+  if (idx !== r.jk.turn) return;
+  const mv = JK.botPlay(r.jk, idx);
+  if (!mv) { JK.ensure(r.jk); return; }
+  const out = JK.apply(r.jk, idx, mv);
+  if (out.error) return;
+  if (r.jk.over) {
+    r.status = 'finished'; r.winners = [seats[r.jk.winner]]; r.log = p.name + ' won at Jackaroo';
+    if (r.stake) { const w = r.players.find(x => x.seat === seats[r.jk.winner]); if (w) endStake(r, w); }
+  } else { r.turn = seats[r.jk.turn]; schedule(r); }
+}
+
 function schedule(r) { // drive bots / disconnected players
   clearTimeout(r.timer);
   if (r.status !== 'playing') return;
@@ -136,6 +153,7 @@ function schedule(r) { // drive bots / disconnected players
   r.timer = setTimeout(() => {
     if (r.status !== 'playing') return;
     if (r.type === 'dominoes' && r.dom) { domAuto(r, p); broadcast(r); return; }
+    if (r.type === 'jackaroo' && r.jk) { jkAuto(r, p); broadcast(r); return; }
     if (r.dice === null) doRoll(r, p);
     else if (r.movable.length) doMove(r, p, G.botChoose(r.pieces, p.seat, r.dice, r.movable));
     broadcast(r);
@@ -166,11 +184,21 @@ function langMatch(u) { // returns a room the user was just matched into, or nul
   return { room: r, player: a, partner: other.username, shared };
 }
 const STAKES = [0, 100, 500, 1000, 5000], FEE = 0.1;
-function escrow(r, acct) { if (!r.stake) return null; if (!acct) return 'login_required_for_stake'; if (acct.coins < r.stake) return 'not_enough_coins'; acct.coins -= r.stake; return null; }
-function refund(r, p) { if (r.stake && p.user && !p.bot) { const u = dbUser(p.user); if (u) u.coins += r.stake; } }
+// A stake is paid from bought coins first and then from earlier winnings, and each payment remembers
+// its split so a refund gives back exactly what was taken. Winnings live in their own pot: they can be
+// played and spent inside the app, and they are never bought coins, so no money path can pay them out.
+const winningsOf = u => (u && u.winnings) || 0;
+function payStake(u, amount) {
+  if (!u || (u.coins || 0) + winningsOf(u) < amount) return null;
+  const fromCoins = Math.min(u.coins || 0, amount), fromWins = amount - fromCoins;
+  u.coins = (u.coins || 0) - fromCoins; u.winnings = winningsOf(u) - fromWins;
+  return { fromCoins, fromWins };
+}
+function escrow(r, acct) { if (!r.stake) return null; if (!acct) return 'login_required_for_stake'; const paid = payStake(acct, r.stake); if (!paid) return 'not_enough_coins'; acct.stakePaid = paid; return null; }
+function refund(r, p) { if (r.stake && p.user && !p.bot) { const u = dbUser(p.user); if (!u) return; const paid = u.stakePaid || { fromCoins: r.stake, fromWins: 0 }; u.coins = (u.coins || 0) + paid.fromCoins; u.winnings = winningsOf(u) + paid.fromWins; u.stakePaid = null; } }
 function endStake(r, w) {
   const pot = r.stake * gp(r).length, win = Math.floor(pot * (1 - FEE)); db.house = (db.house || 0) + (pot - win);
-  const u = dbUser(w.user); if (u) { u.coins += win; u.locked = (u.locked || 0) + win; } r.log = w.name + ' won ' + win + ' 🪙'; r.status = 'finished'; r.dice = null; r.movable = []; awardGame(r); save();
+  const u = dbUser(w.user); if (u) { u.winnings = winningsOf(u) + win; u.stakePaid = null; } r.log = w.name + ' won ' + win + ' 🪙'; r.status = 'finished'; r.dice = null; r.movable = []; awardGame(r); save();
 }
 // Moderation helpers: room bans and per-user blocks.
 const blockedBy = (target, me) => !!(target && me && (target.blocked || []).includes(String(me.username).toLowerCase()));
@@ -313,7 +341,7 @@ function ecoApi(url, b, res) {
     if (A === 'delroom') { const c = String(b.code || '').toUpperCase(); if (!rooms.has(c)) return bad('room_not_found'); rooms.get(c).players.forEach(p => refund(rooms.get(c), p)); rooms.delete(c); save(); return send(res, 200, { ok: true, rooms: rooms.size }); }
     if (A === 'overview') return send(res, 200, { users: Object.keys(db.users).length, rooms: rooms.size,
       roomList: [...rooms.values()].map(r => ({ code: r.code, type: r.type || 'ludo', status: r.status, players: r.players.length, stake: r.stake || 0, public: !!r.public, idle: Math.round((Date.now() - (r.last || Date.now())) / 60000) })), playing: [...rooms.values()].filter(r => r.status === 'playing').length,
-      house: db.house || 0, pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), season: (db.season && db.season.on) ? db.season : null, levels: db.levels || E.LEVEL_DEFAULTS, bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
+      house: db.house || 0, winningsOutstanding: Object.values(db.users).reduce((a, x) => a + ((x.winnings || 0)), 0), pendingAgents: Object.values(db.users).filter(x => x.agent && x.agent.status === 'pending').map(x => ({ username: x.username, contact: x.agent.contact })), agents: agentSummary(), supply: supplyInfo(), rates: rateInfo(), season: (db.season && db.season.on) ? db.season : null, levels: db.levels || E.LEVEL_DEFAULTS, bondPrices: bondPrices(), gifts: { chance: giftChance(), mults: giftMults() }, yakutOutstanding: Object.values(db.users).reduce((a, x) => a + (x.yakut || 0), 0), conversions: (db.conversions || []).slice(-30), buybacks: (db.buybacks || []).slice(-50), prizes: prizeCfg(), prizeAwards: (db.prizeAwards || []).slice(-20), settlements: (db.settlements || []).slice(-60), transfers: (db.transfers || []).slice(-50), exchanges: (db.exchanges || []).slice(-50), invites: (db.invites || []).slice(-50), coinsInCirculation: Object.values(db.users).reduce((a, x) => a + (x.coins || 0) + (x.wallet || 0), 0), reports: db.reports.slice(-100), top: Object.values(db.users).sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 10).map(x => ({ username: x.username, wealth: x.wealth || 0, coins: x.coins || 0, banned: !!x.banned })) });
     if (A === 'settle') { // the owner records money an agent paid him; the only thing that ever credits an agent's wallet
       const a = dbUser(b.agent || b.username); if (!a || !a.agent || a.agent.status !== 'approved') return bad('not_an_agent');
       const cur = String(b.currency || '').toUpperCase(); if (cur !== 'MAD' && cur !== 'USD') return bad('bad_currency');
@@ -484,10 +512,9 @@ function ecoApi(url, b, res) {
     if (!g) return bad('no_gift');
     const qty = Math.max(1, Math.min(99, parseInt(b.qty) || 1));
     const cost = g.cost * qty;
-    if (u.coins < cost) return bad('not_enough_coins');
-    if (u.coins - (u.locked || 0) < cost) return bad('stake_winnings_cannot_be_gifted');
+    if ((u.coins || 0) + winningsOf(u) < cost) return bad('not_enough_coins');
     E.ensure(t);
-    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
+    { const paid = payStake(u, cost); if (!paid) return bad('not_enough_coins'); } u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
     const recv = Math.floor(cost * (g.recvPct || 100) / 100);
     t.yakut += recv; // fixed gifts pay the full value, multiplier tiles pay their stated fraction
     noteGift(t, u, g.id, recv);
@@ -754,8 +781,8 @@ async function api(req, res, url) {
   }
   if (url === '/api/create') {
     const acct = userOf(b.auth);
-    const TYPE = ['ludo', 'dominoes', 'tod', 'lang'].includes(b.type) ? b.type : 'ludo';
-    const stake = TYPE === 'ludo' || TYPE === 'dominoes' ? (STAKES.includes(+b.stake) ? +b.stake : 0) : 0;
+    const TYPE = ['ludo', 'dominoes', 'jackaroo', 'tod', 'lang'].includes(b.type) ? b.type : 'ludo';
+    const stake = TYPE !== 'tod' && TYPE !== 'lang' ? (STAKES.includes(+b.stake) ? +b.stake : 0) : 0;
     const r = createRoom(); r.type = TYPE;
     if (TYPE === 'lang') { const PAIRS = [['العربية', 'English'], ['العربية', 'Français'], ['العربية', 'Español'], ['العربية', 'Türkçe']]; r.langs = PAIRS[Math.max(0, Math.min(3, parseInt(b.pair) || 0))]; }
     r.stake = stake; r.chairs = [8, 12, 16, 20].includes(+b.chairs) ? +b.chairs : 8; r.public = !!b.public;
@@ -794,10 +821,28 @@ async function api(req, res, url) {
       if (ps.length !== 2 && ps.length !== 4) return send(res, 400, { error: 'need_2_or_4_players' });
       r.dom = D.newGame(ps.map(p => p.seat).sort((a, b) => a - b));
       r.status = 'playing'; r.turn = r.dom.turn; r.log = 'Dominoes: ' + ps.length + ' players'; schedule(r);
+    } else if (r.type === 'jackaroo') {
+      if (ps.length < 2) return send(res, 400, { error: 'need_2_players' });
+      const seats = ps.map(p => p.seat).sort((a, b) => a - b);
+      r.jk = JK.newState(seats.length); JK.deal(r.jk);
+      r.status = 'playing'; r.turn = seats[r.jk.turn]; r.log = 'Jackaroo: ' + seats.length + ' players'; schedule(r);
     } else {
       if (ps.length < 2) return send(res, 400, { error: 'need_2_players' });
       r.status = 'playing'; r.turn = ps.map(p => p.seat).sort()[0]; r.log = 'Game started'; schedule(r);
     }
+  }
+  else if (url === '/api/jk/play') { // one card from your hand, on the table
+    if (r.type !== 'jackaroo' || !r.jk || r.status !== 'playing') return send(res, 400, { error: 'not_allowed' });
+    const seats = gp(r).map(p => p.seat).sort((a, b) => a - b);
+    const idx = seats.indexOf(me.seat);
+    if (idx !== r.jk.turn) return send(res, 400, { error: 'not_your_turn' });
+    const res2 = JK.apply(r.jk, idx, { card: +b.card, pawn: +b.pawn, kind: b.kind, withSeat: b.withSeat === undefined ? undefined : +b.withSeat, withPawn: b.withPawn === undefined ? undefined : +b.withPawn, second: b.second === undefined ? undefined : +b.second });
+    if (res2.error) return send(res, 400, { error: res2.error });
+    if (r.jk.over) {
+      r.status = 'finished'; r.winners = [seats[r.jk.winner]]; r.log = me.name + ' won at Jackaroo';
+      if (r.stake) { const w = r.players.find(p => p.seat === seats[r.jk.winner]); if (w) endStake(r, w); }
+    } else { r.turn = seats[r.jk.turn]; schedule(r); }
+    broadcast(r); return send(res, 200, { ok: true });
   }
   else if (url === '/api/roll') { if (r.status !== 'playing' || r.turn !== me.seat || r.dice !== null) return send(res, 400, { error: 'not_allowed' }); doRoll(r, me); }
   else if (url === '/api/move') {
@@ -811,8 +856,8 @@ async function api(req, res, url) {
     if (!u || !me.user || me.user.toLowerCase() !== u.username.toLowerCase()) return send(res, 403, { error: 'login_required' });
     if (!g || !to || to.bot) return send(res, 400, { error: 'bad_target' }); // a gift to your own seat is allowed
     const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
-    const cost = g.cost * qty; if (u.coins < cost) return send(res, 400, { error: 'not_enough_coins' }); if (u.coins - (u.locked || 0) < cost) return send(res, 400, { error: 'stake_winnings_cannot_be_gifted' });
-    u.coins -= cost; u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
+    const cost = g.cost * qty; if ((u.coins || 0) + winningsOf(u) < cost) return send(res, 400, { error: 'not_enough_coins' });
+    payStake(u, cost); u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
     E.fix(u); if (ru) { E.ensure(ru); const rv = Math.floor(cost * (g.recvPct || 100) / 100); ru.yakut += rv; noteGift(ru, u, g.id, rv); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
     const jp = rollJackpot(cost); let jackpot = 0, jmult = 0; if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; jmult = jp.mult; } save();
     const ev = { from: me.seat, to: to.seat, gift: g.id, giftName: g.name || g.id, emoji: g.emoji, qty, big: cost >= 1000, jackpot, mult: jmult };
@@ -896,7 +941,7 @@ async function api(req, res, url) {
   }
   else if (url === '/api/chat') { const t = String(b.text || '').trim().slice(0, 200); if (t && Date.now() - (me.lastChat || 0) > 800) { me.lastChat = Date.now(); r.chat.push({ name: me.name, seat: me.seat, text: t.replace(E.FILTER, '***'), at: Date.now() }); } }
   else if (url === '/api/rematch') { if (!me.host || r.status !== 'finished') return send(res, 400, {});
-    if (r.stake) { const ps = gp(r).map(p => dbUser(p.user)); if (ps.some(u => !u || u.coins < r.stake)) return send(res, 400, { error: 'not_enough_coins' }); ps.forEach(u => u.coins -= r.stake); } r.awarded = false; r.pieces = G.newPieces(); r.players.forEach(p => p.finished = false); r.winners = []; r.dice = null; r.movable = []; r.sixes = 0; r.status = 'playing'; r.turn = gp(r).map(p => p.seat).sort()[0]; schedule(r); }
+    if (r.stake) { const ps = gp(r).map(p => dbUser(p.user)); if (ps.some(u => !u || (u.coins || 0) + winningsOf(u) < r.stake)) return send(res, 400, { error: 'not_enough_coins' }); ps.forEach(u => { u.stakePaid = payStake(u, r.stake); }); } r.awarded = false; r.pieces = G.newPieces(); r.players.forEach(p => p.finished = false); r.winners = []; r.dice = null; r.movable = []; r.sixes = 0; r.status = 'playing'; r.turn = gp(r).map(p => p.seat).sort()[0]; schedule(r); }
   broadcast(r); send(res, 200, { ok: true });
 }
 
