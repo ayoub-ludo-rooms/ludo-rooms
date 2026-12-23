@@ -587,13 +587,13 @@ async function admAgent(op,name){
  const n=document.getElementById('an'), c=document.getElementById('ac'), p=document.getElementById('ap');
  if(op==='add'){const r=await api('admin/agentadd',{username:(n||{}).value,contact:(c||{}).value,parent:((p||{}).value||'').trim()||undefined});if(r.error)return toast('⚠ '+r.error);toast('✅ '+((n||{}).value)+' is an agent');}
  else {const r=await api('admin/agentremove',{username:name});if(r.error)return toast('⚠ '+r.error);toast('✅ '+name+' removed');}
- admin();
+ act('view','admin');
 }
 async function subAgent(op,name){
  const n=document.getElementById('sn'), c=document.getElementById('sc');
  const body=op==='add'?{action:'add',username:(n||{}).value,contact:(c||{}).value}:{action:'remove',username:name};
  const r=await api('eco/subagent',body);if(r.error)return toast('⚠ '+r.error);
- toast(op==='add'?'✅ added':'✅ removed');agents();
+ toast(op==='add'?'✅ added':'✅ removed');act('view','agents');
 }
 
 async function act(op,a,b2){
