@@ -1108,7 +1108,7 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(ka); r.clients.delete(c); const m = r.players.find(p => p.token === token); if (m && ![...r.clients].some(x => x.token === token)) { m.connected = false; broadcast(r); } });
     return;
   }
-  if (url === '/api/health') { const s = store.status(); return send(res, 200, { ok: true, store: s.mode, lastWrite: s.lastWrite, users: Object.keys(db.users).length, rooms: rooms.size, sessions: Object.keys(db.sessions).length }); }
+  if (url === '/api/health') { const s = store.status(); return send(res, 200, { ok: true, store: s.mode, db: s.db, lastWrite: s.lastWrite, users: Object.keys(db.users).length, rooms: rooms.size, sessions: Object.keys(db.sessions).length }); }
   if (req.method === 'POST' && url.startsWith('/api/')) return api(req, res, url);
   const PUBDIR = fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname; const rel = url === '/' ? 'index.html' : url.replace(/\.\./g, ''); if (PUBDIR === __dirname && !['index.html', '/manifest.webmanifest', '/icon.svg', '/sw.js'].includes(rel)) { res.writeHead(404); return res.end('not found'); } const f = path.join(PUBDIR, rel);
   fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end('Not found'); } // the app shell and the worker are never cached by the phone, so a deploy reaches every phone on the next open
