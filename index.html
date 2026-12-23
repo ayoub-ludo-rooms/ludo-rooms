@@ -79,7 +79,7 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   <div class="row"><input id="fname" placeholder="username"><button id="addf" class="sec" style="flex:0 0 90px">+ Friend</button></div></div>
  <hr style="opacity:.2"><input id="name" maxlength="16" placeholder="الاسم / Name (guest)">
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪙 Stake / رهان</span><select id="stake" style="border-radius:10px;padding:8px"><option value="0">Free</option><option>100</option><option>500</option><option>1000</option><option>5000</option></select></div>
- <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🎮 Type</span><select id="rtype" style="border-radius:10px;padding:8px"><option value="ludo">🎲 لودو / Ludo</option><option value="dominoes">🁣 دومينو / Dominoes</option><option value="tod">💬 صراحة ولا تحدي / Truth or Dare</option><option value="lang">🌍 تبادل لغات / Language exchange</option></select></div>
+ <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🎮 Type</span><select id="rtype" style="border-radius:10px;padding:8px"><option value="ludo">🎲 لودو / Ludo</option><option value="dominoes">🁣 دومينو / Dominoes</option><option value="jackaroo">🃏 جاكارو / Jackaroo</option><option value="tod">💬 صراحة ولا تحدي / Truth or Dare</option><option value="lang">🌍 تبادل لغات / Language exchange</option></select></div>
  <div class="row" id="langrow" style="align-items:center;display:none"><span class="small" style="flex:0 0 auto">🌍 Languages</span><select id="langpair" style="border-radius:10px;padding:8px"><option value="0">العربية ↔ English</option><option value="1">العربية ↔ Français</option><option value="2">العربية ↔ Español</option><option value="3">العربية ↔ Türkçe</option></select></div>
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪑 Chairs / كراسي</span><select id="chairsel" style="border-radius:10px;padding:8px"><option>8</option><option>12</option><option>16</option><option>20</option></select></div>
  <label class="small"><input type="checkbox" id="pub" style="width:auto"> غرفة عامة / Public room</label>
@@ -106,6 +106,14 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   <div id="domhand" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0"></div>
   <div class="row"><button id="domdraw">🃏 اسحب / Draw</button><button id="dompass" class="sec">⏭️ Pass</button></div>
   <div id="domlog" class="small" style="text-align:center"></div>
+ </div>
+ <div id="jk" class="card" style="display:none">
+  <div id="jkturn" class="small" style="text-align:center;font-weight:700"></div>
+  <div id="jklanes" style="margin:8px 0"></div>
+  <div class="small" style="text-align:center;margin:6px 0 2px">🃏 يدك / your cards</div>
+  <div id="jkhand" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 6px"></div>
+  <div id="jkhint" class="small" style="text-align:center;min-height:18px"></div>
+  <div id="jklog" class="small" style="text-align:center"></div>
  </div>
  <div class="pl" id="players"></div>
  <div class="row" id="lobbyBtns"><button id="addbot" class="sec">🤖 + Bot</button><button id="takeseat" class="sec" style="display:none">🎲 Join game / العب</button><button id="start">▶ ابدأ / Start Ludo</button></div>
@@ -223,9 +231,9 @@ function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.se
  $('lobbyBtns').style.display=lobby?'flex':'none';$('addbot').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';$('start').style.display=host?'block':'none';$('addbot').disabled=np>=4||S.stake>0;$('start').disabled=np<2;
  $('takeseat').style.display=(lobby&&me.spec&&np<4&&!S.stake)?'block':'none';
  $('stakeinfo').textContent=S.stake?'🪙 Stake '+S.stake+' · Pot '+S.pot:'';
- $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('cardbox').style.display=(S.type==='tod'||S.type==='lang')?'block':'none';
- $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':'▶ ابدأ / Start Ludo';$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
- if(S.type==='dominoes')renderDom();if(S.type==='tod'||S.type==='lang')renderCard();
+ $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('jk').style.display=(!lobby&&S.type==='jackaroo')?'block':'none';$('cardbox').style.display=(S.type==='tod'||S.type==='lang')?'block':'none';
+ $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':(S.type==='jackaroo'?'▶ ابدأ الجاكارو / Start Jackaroo':'▶ ابدأ / Start Ludo');$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
+ if(S.type==='dominoes')renderDom();if(S.type==='jackaroo')renderJK();if(S.type==='tod'||S.type==='lang')renderCard();
  $('dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'-';
  $('roll').disabled=!(S.status==='playing'&&S.turn===S.you&&S.dice===null);$('log').textContent=S.log;
  $('win').textContent=S.status==='finished'?'🏆 '+S.winners.map(s=>(S.players.find(p=>p.seat===s)||{name:'?'}).name).join(' > '):'';$('rematch').style.display=S.status==='finished'&&host?'block':'none';
@@ -243,6 +251,59 @@ function renderDom(){const d=S.dom;if(!d)return;
  $('domhand').innerHTML=d.hand.map((t,i)=>{const can=myTurn&&fits(t);return tileHTML(t,can?'can':'dim',`onclick="playDom(${i})"`,`cursor:${can?'pointer':'default'};${can?'box-shadow:0 0 0 3px #69f0ae,0 2px 5px #0007':''}`);}).join('')||'<span class="small">-</span>';
  $('domdraw').disabled=!myTurn||!d.boneyard;$('dompass').disabled=!myTurn;
  $('domlog').textContent=S.log;}
+// ---- jackaroo ----
+let jkSel=null,jkFirst=null; // the card you picked, and the first pawn of a split 7
+const JKV=['','A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const JKCOL=['#ff8a80','#ffd54f','#69f0ae','#82b1ff'];
+function jkSeatName(seat){const p=(S.players||[]).find(x=>x.seat===seat);return p?p.name:('P'+(seat+1));}
+function jkPawnChip(seat,i,p,mine,canPlay,canSwap){
+ const bar=Math.max(0,Math.min(1,(p<0?0:p)/72));
+ const label=p<0?'🏠':(p===72?'🏁':(p<68?('' + p):('H'+(p-67))));
+ const ring=canPlay?'box-shadow:0 0 0 3px #69f0ae;':(canSwap?'box-shadow:0 0 0 3px #ffd54f;':'');
+ return `<div onclick="${mine&&canPlay?`jkPlay(${i})`:(canSwap?`jkSwap(${seat},${i})`:'')}" title="${esc(jkSeatName(seat))} pawn ${i+1}" style="cursor:${(mine&&canPlay)||canSwap?'pointer':'default'};background:#1f1740;border:1px solid #3b2f6b;border-radius:9px;padding:4px 6px;min-width:54px;text-align:center;${ring}">
+  <div style="font-size:13px;font-weight:700">${label}</div>
+  <div style="height:4px;background:#2a1f4a;border-radius:3px;overflow:hidden;margin-top:3px"><div style="height:4px;width:${Math.round(bar*100)}%;background:#7c4dff"></div></div></div>`;
+}
+function jkCanMove(p,v){if(p===-1)return v===1||v===13;if(p===72)return false;return p+v<=72;}
+function renderJK(){const j=S.jk;if(!j)return;
+ const my=j.turn===S.you&&S.status==='playing';
+ $('jkturn').textContent=S.status==='playing'?(my?'دورك / your turn':'دور / turn: '+jkSeatName(j.turn)):(S.status==='finished'?'انتهت / finished':'');
+ const v=jkSel!=null&&j.hand[jkSel]?j.hand[jkSel].v:null;
+ $('jklanes').innerHTML=Array.from({length:j.seats},(_,seat)=>{
+   const mine=seat===S.you, ps=j.pawns[seat]||[];
+   const canSwapFor=(p)=>!mine&&my&&v===11&&p>=0&&p<68;
+   const chips=ps.map((p,i)=>jkPawnChip(seat,i,p,mine,my&&v!=null&&v!==11&&jkCanMove(p,v),canSwapFor(p))).join('');
+   return `<div class="row" style="align-items:center;gap:6px;margin:4px 0;${j.turn===seat?'background:#241a4d;border-radius:10px;padding:2px 4px':''}">
+     <span class="small" style="flex:0 0 84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${j.turn===seat?'color:#ffd54f;font-weight:800':''}">${seat===S.you?'★ ':''}${esc(jkSeatName(seat))}</span>
+     <span style="display:flex;gap:4px;flex-wrap:wrap">${chips}</span></div>`;
+ }).join('');
+ $('jkhand').innerHTML=(j.hand||[]).map((c,i)=>{
+   const sel=jkSel===i;
+   return `<div onclick="jkPick(${i})" style="cursor:pointer;width:44px;height:62px;border-radius:8px;background:#fdfdfd;color:${JKCOL[c.suit%4]};display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:16px;${sel?'box-shadow:0 0 0 3px #69f0ae':''}">
+     <span>${JKV[c.v]}</span><span style="font-size:14px">${['♠','♥','♦','♣'][c.suit%4]}</span></div>`;
+ }).join('')||'<span class="small">-</span>';
+ $('jkhint').textContent=my?(jkSel==null?'اختر كارطة / pick a card':(v===11?'اضغط على حجرة الخصم / tap an opponent pawn':(v===7&&jkFirst!=null?'اضغط حجرة ثانية للتقسيم / tap a second pawn to split the 7':'اضغط على حجرتك / tap one of your pawns'))):'';
+ $('jklog').textContent=S.log||'';
+}
+function jkPick(i){if(!S.jk||S.status!=='playing'||S.jk.turn!==S.you)return;jkSel=(jkSel===i?null:i);jkFirst=null;renderJK();}
+function jkPlay(pawn){
+ const j=S.jk;if(!j||jkSel==null)return;const card=j.hand[jkSel];if(!card)return;
+ const v=card.v;
+ if(v===11){toast('اختر حجرة خصم / tap an opponent pawn');return;}
+ if(v===7&&jkFirst==null){jkFirst=pawn;renderJK();$('jkhint').textContent='اضغط حجرة ثانية للتقسيم، أو نفسها للتحرك 7 / tap the same pawn to move 7';return;}
+ if(v===7&&jkFirst===pawn){api('jk/play',{card:jkSel,pawn,kind:'move'});jkSel=null;jkFirst=null;return;}
+ if(v===7&&jkFirst!=null){
+   const a=j.pawns[S.you][jkFirst], b=j.pawns[S.you][pawn];
+   let n=Math.min(6,72-a);while(n>0&&b+(7-n)>72)n--;
+   if(n<1){toast('ماشي ممكن / not possible');return;}
+   api('jk/play',{card:jkSel,pawn:jkFirst,second:pawn,kind:'split',by:n});jkSel=null;jkFirst=null;return;
+ }
+ const kind=(j.pawns[S.you][pawn]===-1)?'out':'move';
+ api('jk/play',{card:jkSel,pawn,kind});jkSel=null;jkFirst=null;
+}
+function jkSwap(seat,pawn){if(jkSel==null)return;api('jk/play',{card:jkSel,pawn:jkSelPawn(),kind:'swap',withSeat:seat,withPawn:pawn});jkSel=null;}
+function jkSelPawn(){const j=S.jk;if(!j)return 0;for(let i=0;i<4;i++)if(j.pawns[S.you][i]>=0&&j.pawns[S.you][i]<68)return i;return 0;}
+
 // ---- truth or dare / language cards ----
 function renderCard(){const c=S.card;
  $('cardtext').textContent=c?(c.ar+'  ·  '+c.en):'اسحب كارطة باش تبدا / draw a card to start';
