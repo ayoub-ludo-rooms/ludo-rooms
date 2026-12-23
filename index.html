@@ -79,7 +79,7 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   <div class="row"><input id="fname" placeholder="username"><button id="addf" class="sec" style="flex:0 0 90px">+ Friend</button></div></div>
  <hr style="opacity:.2"><input id="name" maxlength="16" placeholder="الاسم / Name (guest)">
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪙 Stake / رهان</span><select id="stake" style="border-radius:10px;padding:8px"><option value="0">Free</option><option>100</option><option>500</option><option>1000</option><option>5000</option></select></div>
- <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🎮 Type</span><select id="rtype" style="border-radius:10px;padding:8px"><option value="ludo">🎲 لودو / Ludo</option><option value="dominoes">🁣 دومينو / Dominoes</option><option value="jackaroo">🃏 جاكارو / Jackaroo</option><option value="dice">🎲 كذبة الزهر / Liar dice</option><option value="tod">💬 صراحة ولا تحدي / Truth or Dare</option><option value="lang">🌍 تبادل لغات / Language exchange</option></select></div>
+ <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🎮 Type</span><select id="rtype" style="border-radius:10px;padding:8px"><option value="ludo">🎲 لودو / Ludo</option><option value="dominoes">🁣 دومينو / Dominoes</option><option value="jackaroo">🃏 جاكارو / Jackaroo</option><option value="dice">🎲 كذبة الزهر / Liar dice</option><option value="cards">🃏 كارطة / Crazy eights</option><option value="tod">💬 صراحة ولا تحدي / Truth or Dare</option><option value="lang">🌍 تبادل لغات / Language exchange</option></select></div>
  <div class="row" id="langrow" style="align-items:center;display:none"><span class="small" style="flex:0 0 auto">🌍 Languages</span><select id="langpair" style="border-radius:10px;padding:8px"><option value="0">العربية ↔ English</option><option value="1">العربية ↔ Français</option><option value="2">العربية ↔ Español</option><option value="3">العربية ↔ Türkçe</option></select></div>
  <div class="row" style="align-items:center"><span class="small" style="flex:0 0 auto">🪑 Chairs / كراسي</span><select id="chairsel" style="border-radius:10px;padding:8px"><option>8</option><option>12</option><option>16</option><option>20</option></select></div>
  <label class="small"><input type="checkbox" id="pub" style="width:auto"> غرفة عامة / Public room</label>
@@ -128,6 +128,14 @@ body{background:radial-gradient(ellipse at top,#3b1f78 0,#1b1233 55%,#0f0a1f 100
   </div>
   <div id="lrresult" class="small" style="text-align:center;min-height:18px"></div>
   <div id="lrlog" class="small" style="text-align:center"></div>
+ </div>
+ <div id="ce" class="card" style="display:none">
+  <div id="ceturn" class="small" style="text-align:center;font-weight:700"></div>
+  <div id="cetop" style="display:flex;gap:8px;justify-content:center;align-items:center;margin:8px 0"></div>
+  <div id="cehand" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:6px 0"></div>
+  <div class="row" style="justify-content:center;gap:6px"><button id="cedraw" onclick="ceDraw()">🃏 اسحب / Draw</button><button id="cepass" class="sec" onclick="cePass()">⏭️ Pass</button></div>
+  <div id="cehint" class="small" style="text-align:center;min-height:18px"></div>
+  <div id="celog" class="small" style="text-align:center"></div>
  </div>
  <div class="pl" id="players"></div>
  <div class="row" id="lobbyBtns"><button id="addbot" class="sec">🤖 + Bot</button><button id="takeseat" class="sec" style="display:none">🎲 Join game / العب</button><button id="start">▶ ابدأ / Start Ludo</button></div>
@@ -245,9 +253,9 @@ function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.se
  $('lobbyBtns').style.display=lobby?'flex':'none';$('addbot').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';$('start').style.display=host?'block':'none';$('addbot').disabled=np>=4||S.stake>0;$('start').disabled=np<2;
  $('takeseat').style.display=(lobby&&me.spec&&np<4&&!S.stake)?'block':'none';
  $('stakeinfo').textContent=S.stake?'🪙 Stake '+S.stake+' · Pot '+S.pot:'';
- $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('jk').style.display=(!lobby&&S.type==='jackaroo')?'block':'none';$('lr').style.display=(!lobby&&S.type==='dice')?'block':'none';$('cardbox').style.display=(S.type==='tod'||S.type==='lang')?'block':'none';
- $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':(S.type==='jackaroo'?'▶ ابدأ الجاكارو / Start Jackaroo':(S.type==='dice'?'▶ ابدأ الزهر / Start Dice':'▶ ابدأ / Start Ludo'));$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
- if(S.type==='dominoes')renderDom();if(S.type==='jackaroo')renderJK();if(S.type==='dice')renderLR();if(S.type==='tod'||S.type==='lang')renderCard();
+ $('game').style.display=(lobby||S.type!=='ludo')?'none':'block';$('dom').style.display=(!lobby&&S.type==='dominoes')?'block':'none';$('jk').style.display=(!lobby&&S.type==='jackaroo')?'block':'none';$('lr').style.display=(!lobby&&S.type==='dice')?'block':'none';$('ce').style.display=(!lobby&&S.type==='cards')?'block':'none';$('cardbox').style.display=(S.type==='tod'||S.type==='lang')?'block':'none';
+ $('start').textContent=S.type==='dominoes'?'▶ ابدأ الدومينو / Start Dominoes':(S.type==='jackaroo'?'▶ ابدأ الجاكارو / Start Jackaroo':(S.type==='dice'?'▶ ابدأ الزهر / Start Dice':(S.type==='cards'?'▶ ابدأ الكارطة / Start Cards':'▶ ابدأ / Start Ludo')));$('start').style.display=(host&&S.type!=='tod'&&S.type!=='lang')?'block':'none';
+ if(S.type==='dominoes')renderDom();if(S.type==='jackaroo')renderJK();if(S.type==='dice')renderLR();if(S.type==='cards')renderCE();if(S.type==='tod'||S.type==='lang')renderCard();
  $('dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'-';
  $('roll').disabled=!(S.status==='playing'&&S.turn===S.you&&S.dice===null);$('log').textContent=S.log;
  $('win').textContent=S.status==='finished'?'🏆 '+S.winners.map(s=>(S.players.find(p=>p.seat===s)||{name:'?'}).name).join(' > '):'';$('rematch').style.display=S.status==='finished'&&host?'block':'none';
@@ -343,6 +351,28 @@ function renderLR(){const j=S.lr;if(!j)return;const my=S.status==='playing'&&j.t
 }
 function lrBidNow(){if(!S.lr)return;api('lr/bid',{count:lrBid.count,face:lrBid.face});}
 function lrDoubt(){if(!S.lr)return;api('lr/doubt',{});}
+
+// ---- crazy eights ----
+const CESUIT={S:'♠',H:'♥',D:'♦',C:'♣'};
+const CECOL={S:'#111',H:'#d32f2f',D:'#d32f2f',C:'#111'};
+let ceWild=null; // the card index waiting for a suit
+function ceCard(c,onclick,extra){return `<div ${onclick||''} style="cursor:${onclick?'pointer':'default'};width:46px;height:64px;border-radius:8px;background:#fdfdfd;color:${CECOL[c.s]};display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:15px;${extra||''}"><span>${c.r}</span><span style="font-size:15px">${CESUIT[c.s]}</span></div>`;}
+function renderCE(){const g=S.ce;if(!g)return;const my=S.status==='playing'&&g.turn===S.you;
+ $('ceturn').textContent=S.status==='playing'?(my?'دورك / your turn':'دور / turn: '+jkSeatName(g.turn)):(S.status==='finished'?'انتهت / finished':'');
+ $('cetop').innerHTML=ceCard(g.top)+`<span class="small">${CESUIT[g.suit]} · ${g.deck} 🂠</span>`;
+ $('cehand').innerHTML=(g.hand||[]).map((c,i)=>{const can=my&&(g.playable||[]).includes(i);
+   return ceCard(c,can?`cePlay(${i})`:'',can?'box-shadow:0 0 0 3px #69f0ae;':'opacity:.55;');}).join('')||'<span class="small">-</span>';
+ $('cedraw').disabled=!my;$('cepass').disabled=!my||(g.playable||[]).length>0;
+ const players=(S.players||[]).filter(p=>!p.spec).sort((a,b)=>a.seat-b.seat);
+ $('celog').innerHTML=players.map((p,i)=>`<span style="margin:0 6px;${g.turn===p.seat?'color:#ffd54f;font-weight:800':''}">${esc(p.name)}: ${g.counts[i]} 🃏</span>`).join('');
+ $('cehint').textContent=my?((g.playable||[]).length?'اختر كارطة / pick a card':'ما عندك ما تلعب، اسحب / nothing to play, draw'):'';
+}
+function cePlay(i){const g=S.ce;if(!g)return;const c=g.hand[i];if(!c)return;
+ if(c.r==='8'){ceWild=i;modal('8 · اختر اللون / pick a suit',['S','H','D','C'].map(s=>`<button onclick="ceSuit('${s}')">${CESUIT[s]}</button>`).join(''));return;}
+ api('ce/play',{card:i});}
+function ceSuit(s){if(ceWild==null)return;const i=ceWild;ceWild=null;closeModal();api('ce/play',{card:i,suit:s});}
+function ceDraw(){api('ce/draw',{});}
+function cePass(){api('ce/pass',{});}
 
 // ---- truth or dare / language cards ----
 function renderCard(){const c=S.card;
