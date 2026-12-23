@@ -37,6 +37,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     let bad = null;
     for (const b of blocks) { try { new vm.Script(b); } catch (e) { bad = e.message; } }
     ok('the page JavaScript parses', !bad && blocks.length >= 2, bad || blocks.length + ' blocks');
+    ok('big numbers are shown short with the exact value kept', html.includes('const short=n=>') && html.includes('function updateWallet') && html.includes('class="wex"') && html.includes('exact(m.coins)'), 'short form plus exact line');
   }
   if (process.env.DATABASE_URL) { // start from an empty database so runs cannot see each other's rooms
     const { Client } = require('pg');
