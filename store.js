@@ -163,7 +163,10 @@ async function flush() {
 }
 
 function status() {
-  return { mode, lastWrite: lastOk, pending: !!pending, writing };
+  // which database this process is actually writing to, so a switch can be proven and not assumed
+  let db = null;
+  try { const u = connStr(); if (u) db = new URL(u).pathname.replace(/^\//, '') || null; } catch {}
+  return { mode, db, lastWrite: lastOk, pending: !!pending, writing };
 }
 
 async function close() { if (pool) { try { await pool.end(); } catch {} } }
