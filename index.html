@@ -499,6 +499,7 @@ function closeModal(){giftOpen=false;openProfile=null;$('modal').style.display='
 async function authModes(){try{const r=await api('auth/config');if(!r||r.error)return;
  const ph=document.getElementById('authphone'), fb=document.getElementById('authfb');
  if(ph)ph.style.display=r.phone?'inline-block':'none';
+ const tb=document.getElementById('testbox'); if(tb) tb.style.display=r.test?'block':'none';
  if(fb)fb.style.display=r.facebook?'inline-block':'none';
 }catch(e){}}
 function updateWallet(){if(!ECO)return;const m=ECO.me;const t=`🪙 ${m.coins}${(m.winnings||0)>0?' · 🏆 '+m.winnings:''} · 🔺 ${m.yakut||0} · 💎${m.diamonds} · Lv${m.level} · 💎${m.wealthLvl} · ⭐${m.charmLvl}${m.vip.lvl?' · 👑VIP'+m.vip.lvl:''}`;const pend=(m.bondReq||[]).length+(m.cpReq||[]).length;if(pend)t+=' · 🤝 '+pend;$('coinsbar').textContent=t;$('giftbtn').title='Gift ('+m.coins+')';}

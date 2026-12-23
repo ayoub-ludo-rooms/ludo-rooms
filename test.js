@@ -14,7 +14,7 @@ const ok = (name, cond, extra) => { console.log((cond ? 'PASS ' : 'FAIL ') + nam
 
 function startServer() {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: Object.assign({}, process.env, { PORT: String(PORT), DATA_DIR: DIR, AUTH_USERNAME_SIGNUP: '1', BOT_MS: '10', TURN_MS: '15', NO_MOVE_MS: '20', DEV_CODES: '1', ADMIN_USERS: 'ayoub' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: Object.assign({}, process.env, { PORT: String(PORT), DATA_DIR: DIR, AUTH_USERNAME_SIGNUP: '1', AUTH_TEST: '1', BOT_MS: '10', TURN_MS: '15', NO_MOVE_MS: '20', DEV_CODES: '1', ADMIN_USERS: 'ayoub' }), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const onData = d => { out += d.toString(); if (out.includes('Ludo Rooms on')) resolve(p); };
     p.stdout.on('data', onData); p.stderr.on('data', d => { const s = d.toString(); out += s; if (!/SECURITY WARNING|deprecat/i.test(s)) process.stderr.write('[server] ' + s); });
@@ -905,6 +905,10 @@ ok('each scale has 100 levels, steps that rise every time and a 1.5M last step',
     ok('phone sign-up with its on-screen code is off', gph.status === 403, gph.status);
     const gfb = await fetch(gbase + '/api/auth/facebook', { method: 'POST', headers: gh, body: JSON.stringify({ accessToken: 'x' }) });
     ok('Facebook login is off', gfb.status === 403, gfb.status);
+    const gtest = await fetch(gbase + '/api/auth/test', { method: 'POST', headers: gh, body: JSON.stringify({ admin: true }) });
+    ok('the one-tap test login is off on the live server', gtest.status === 403, gtest.status);
+    const gpage = await (await fetch(gbase + '/')).text();
+    ok('the gate page no longer prints the code', !gpage.includes('the code:') && !gpage.includes('TEST MODE'), gpage.includes('TEST MODE') ? 'still printed' : 'clean');
     gp.kill();
   }
 
