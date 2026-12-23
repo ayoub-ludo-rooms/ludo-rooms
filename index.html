@@ -102,6 +102,14 @@ input:focus,select:focus{outline:2px solid #e8b33c66;border-color:#e8b33c}
 a{color:var(--ay-gold)}
 #home .small a,#home a{color:var(--ay-gold)}
 hr{border:0;border-top:1px solid var(--ay-line);opacity:1}
+
+.gift{padding:8px 4px 7px}
+.gift .gi{display:block;margin:0 auto 2px}
+.gift .gn{font-size:12px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gift .ge{font-size:9.5px;opacity:.7;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gift .gp{font-size:11px;color:#f0c153;margin-top:2px}
+.cathead{display:flex;align-items:baseline;gap:8px;margin:12px 0 6px;border-bottom:1px solid #4a3563;padding-bottom:4px}
+.cathead b{font-size:15px;color:#f6efe2}.cathead span{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#b9a7c9}.cathead i{margin-inline-start:auto;font-style:normal;font-size:11px;color:#e8b33c}
 </style></head><body><div class="wrap">
 <div id="brand"><img src="/icon.svg" alt="Aythar" width="46" height="46"><div class="bt"><b>Aythar</b><span>غرف صوتية وألعاب · Voice rooms and games</span></div></div>
 <div id="home" class="card">
@@ -483,6 +491,45 @@ $('vjoin').onclick=async()=>{const me=S.players.find(p=>p.seat===S.you);
  startMic();};
 $('vmute').onclick=async()=>{const me=S.players.find(p=>p.seat===S.you);const r=await api('mute',{on:!me.muted});if(r.error)toast('⚠ '+r.error);};
 
+// ---- Gift icons: drawn here as SVG so every gift has a picture that always renders ----
+const GICON={
+bloom:'<circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/><circle cx="12" cy="5.6" r="2.7"/><circle cx="18" cy="9.6" r="2.7"/><circle cx="15.7" cy="16.6" r="2.7"/><circle cx="8.3" cy="16.6" r="2.7"/><circle cx="6" cy="9.6" r="2.7"/>',
+bouquet:'<path d="M12 21v-6"/><circle cx="8" cy="9" r="2.6"/><circle cx="16" cy="9" r="2.6"/><circle cx="12" cy="6" r="2.6"/><path d="M8 11.5 12 15l4-3.5"/>',
+wreath:'<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="4.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="19.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+cupcake:'<path d="M6 11h12l-1.4 8H7.4z"/><path d="M6.5 11c0-3 2.4-5 5.5-5s5.5 2 5.5 5"/><circle cx="12" cy="4.2" r="1.3" fill="currentColor" stroke="none"/>',
+cake:'<path d="M4 20h16"/><path d="M5.5 20v-6h13v6"/><path d="M5.5 14c1.5-2 4-2 5.5 0 1.5-2 4-2 5.5 0"/><path d="M12 8V5"/><circle cx="12" cy="3.6" r="1.1" fill="currentColor" stroke="none"/>',
+candy:'<circle cx="12" cy="12" r="4.2"/><path d="M7.8 12 3.5 9v6zM16.2 12 20.5 9v6z"/>',
+box:'<rect x="4" y="9" width="16" height="11" rx="1.6"/><path d="M4 13h16M12 9v11"/><path d="M12 9C9.5 9 8 7.8 8 6.4 8 5.2 8.9 4.5 10 4.9c1.2.4 2 2 2 4.1 0-2.1.8-3.7 2-4.1 1.1-.4 2 .3 2 1.5C16 7.8 14.5 9 12 9z"/>',
+dates:'<path d="M12 4v5"/><ellipse cx="9" cy="14" rx="2.4" ry="3.2"/><ellipse cx="15" cy="14" rx="2.4" ry="3.2"/><path d="M9 8c0-1.5 1.2-2.5 3-2.5s3 1 3 2.5"/>',
+cup:'<path d="M5 9h11v5.5A4.5 4.5 0 0 1 11.5 19h-2A4.5 4.5 0 0 1 5 14.5z"/><path d="M16 10.5h2.2a2.3 2.3 0 0 1 0 4.6H16"/><path d="M8 3.5c0 1-1 1.5-1 2.5M11.5 3.5c0 1-1 1.5-1 2.5"/>',
+pot:'<path d="M6 9h10v6a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4z"/><path d="M16 10.5c2.2-.6 3.5-2 3.5-4.5"/><path d="M6 9 4 6.5"/><path d="M9.5 3.5h3"/>',
+gem:'<path d="M12 3 4 9.5 12 21l8-11.5z"/><path d="M4 9.5h16M9 9.5 12 21M15 9.5 12 21"/>',
+ring:'<circle cx="12" cy="15" r="5.2"/><path d="M9 6.5h6l1.5 3h-9z"/><path d="M9 6.5 12 3l3 3.5"/>',
+crown:'<path d="M4 18h16"/><path d="M4.5 18 3 8l5 3.5L12 5l4 6.5L21 8l-1.5 10z"/>',
+watch:'<circle cx="12" cy="12" r="5"/><path d="M9.8 7.2 10 3h4l.2 4.2M9.8 16.8 10 21h4l.2-4.2"/><path d="M12 9.5V12l1.8 1.2"/>',
+car:'<path d="M4 16.5h16"/><path d="M5.5 16.5v-2.2l1.8-4.3h9.4l1.8 4.3v2.2"/><path d="M6.8 10h10.4"/><circle cx="8" cy="17.8" r="1.6"/><circle cx="16" cy="17.8" r="1.6"/>',
+bike:'<circle cx="6.5" cy="16" r="3.2"/><circle cx="17.5" cy="16" r="3.2"/><path d="M6.5 16 10 9h4l3.5 7M9 9h5"/><path d="M13 6.5h2.5"/>',
+castle:'<path d="M4 20V10l2.5 1.5L9 8l3 3 3-3 2.5 3.5L20 10v10z"/><path d="M4 20h16"/><path d="M10.5 20v-3.5a1.5 1.5 0 0 1 3 0V20"/>',
+rocket:'<path d="M12 3c3 2.5 4.5 6 4.5 9.5L12 16l-4.5-3.5C7.5 9 9 5.5 12 3z"/><circle cx="12" cy="9" r="1.6"/><path d="M9 16l-2.5 4 3.5-1M15 16l2.5 4-3.5-1"/>',
+trophy:'<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5.5H4.5v2A3.5 3.5 0 0 0 8 11M17 5.5h2.5v2A3.5 3.5 0 0 1 16 11"/><path d="M12 14v3M9 20h6l-.6-3H9.6z"/>',
+lamp:'<path d="M3 12c2-4 5-6 9-6 2 0 3.5.5 5 1.5L21 6l-1 3.5L21 13l-4-1.5c-1.5 1-3 1.5-5 1.5-4 0-7-2-9-6z"/><path d="M9 15v4h3"/>',
+dragon:'<path d="M4 18c3 0 5-1.5 6-4 1-2.5 3-4 5.5-4 1 0 2 .3 2.7.8L21 9l-1 3 1 2-3 .5"/><circle cx="15.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/><path d="M10 14 7 11"/>',
+horse:'<path d="M7 20c0-4 1.5-6 4-7l-1-3 2-2 1 2 3 1 2 3-2 1v5"/><path d="M13 3.5 15 5"/><circle cx="14.6" cy="6.6" r=".8" fill="currentColor" stroke="none"/>',
+falcon:'<path d="M3 13c3-1 5-3 7-6l2 2 3-1 2 2-2 2 3 1-2 2-3-.5-2 2-4 .5-2-1z"/><circle cx="11.5" cy="8.5" r=".8" fill="currentColor" stroke="none"/>',
+carpet:'<path d="M3 8h18v8H3z"/><path d="M5.5 8v8M8.5 8v8M11.5 8v8M14.5 8v8M17.5 8v8"/><path d="M3 6.5 5 8M21 6.5 19 8"/>',
+lion:'<circle cx="12" cy="12" r="4.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M18.4 5.6 17 7M5.6 18.4 7 17M18.4 18.4 17 17"/><circle cx="10.4" cy="11.2" r=".8" fill="currentColor" stroke="none"/><circle cx="13.6" cy="11.2" r=".8" fill="currentColor" stroke="none"/><path d="M10.8 13.6c.8.7 1.6.7 2.4 0"/>',
+dice:'<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.2" fill="currentColor" stroke="none"/>'
+};
+const GCAT={flowers:'#f48fb1',sweets:'#ffb74d',coffee:'#d7b98a',jewellery:'#ffe082',cars:'#90caf9',fantasy:'#ce93d8',multiplier:'#e8b33c'};
+const gcol=g=>g.cost>=50000?'#f7d77a':(GCAT[g.category]||'#e8b33c');
+function gsvg(g,size){const d=GICON[g.icon]||GICON.bloom,c=gcol(g);return '<svg class="gi" width="'+(size||26)+'" height="'+(size||26)+'" viewBox="0 0 24 24" fill="none" stroke="'+c+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:'+c+'">'+d+'</svg>';}
+function giftTile(g,onclick){return '<div class="gift'+(g.kind==='mult'?' mult':'')+'" title="'+esc(g.nameAr||g.name)+' · '+esc(g.name)+' · '+g.cost+' coins'+(g.kind==='mult'?', the receiver gets a tenth of it':', the receiver gets all of it')+'" onclick="'+onclick+'">'+gsvg(g)+'<div class="gn">'+esc(g.nameAr||g.name)+'</div><div class="ge">'+esc(g.name)+'</div><div class="gp">'+kc(g.cost)+'🪙</div>'+(g.kind==='mult'?'<div class="mrecv">→ 1/10</div>':'')+'</div>';}
+function giftGroups(fn){const cats=(ECO.categories||[]),list=ECO.gifts.filter(g=>g.kind!=='mult'&&!g.season);
+ const known=new Set(cats.map(c=>c.id));
+ let out=cats.map(c=>{const gl=list.filter(g=>g.category===c.id);return gl.length?'<div class="cathead"><b>'+esc(c.ar)+'</b><span>'+esc(c.en)+'</span><i>'+gl.length+'</i></div><div class="grid">'+gl.map(fn).join('')+'</div>':'';}).join('');
+ const rest=list.filter(g=>!known.has(g.category));
+ if(rest.length)out+='<div class="cathead"><b>أخرى</b><span>Other</span><i>'+rest.length+'</i></div><div class="grid">'+rest.map(fn).join('')+'</div>';
+ return out;}
 // ---- Stage 4-6: wallet, gifts, shop, VIP, medals, CP, coin store, admin ----
 let ECO=null;const L=(o,k)=>o[k];
 async function profileCard(u){if(!u)return toast('Login first');openProfile=u;const r=await api('profile',{username:u});if(r.error)return toast(r.error);
@@ -555,7 +602,7 @@ const VIEWS={
  async profile(u){return profileCard(u||window.MEU);},
  gifts(){const m=ECO.me,pr=ECO.bondPrices||{},gm=ECO.giftChance||null;
  const rel=['love','friend','brother'].map(t=>'<div class="gift" title="'+esc(BOND[t].en)+'" onclick="sendBond(document.getElementById(\'gu\').value,\''+t+'\')"><b>'+BOND[t].e+'</b>'+BOND[t].ar+'<br>'+kc(pr[t])+'🪙</div>').join('');
- const tile=g=>'<div class="gift'+(g.kind==='mult'?' mult':'')+'" title="'+g.cost+' coins'+(g.kind==='mult'?', the receiver gets '+(g.recvPct/10)+' of it':', the receiver gets all of it')+'" onclick="sendUserGift(\''+g.id+'\')"><b>'+g.emoji+'</b>'+esc(g.name)+'<br>'+kc(g.cost)+'🪙'+(g.kind==='mult'?'<div class="mrecv">→ 1/10</div>':'')+'</div>';
+ const tile=g=>giftTile(g,"sendUserGift('"+g.id+"')");
  modal('🎁 Gifts (🪙 '+m.coins+')','<input id="gu" placeholder="username / اسم المستخدم"><div class="grid">'+ECO.gifts.filter(g=>g.kind!=='mult'&&!g.season).map(tile).join('')+'</div><b>🎰 Multiplier gifts</b><div class="small">The tile says its value; the receiver gets one tenth of it. Rarely you get 5x or 10x back.</div><div class="grid">'+ECO.gifts.filter(g=>g.kind==='mult').map(tile).join('')+'</div>'+(ECO.gifts.some(g=>g.season)?'<b>🎉 '+esc((ECO.season||{}).label||'Season')+'</b><div class="grid">'+ECO.gifts.filter(g=>g.season).map(tile).join('')+'</div>':'')+'<b>💞 Relationship gifts</b><div class="grid">'+rel+'</div><p class="small">Tap a gift after typing the username. The receiver gets the full value as 🔺 yakut. Rarely a gift pays you back a multiple of its value: watch for the banner. 💎 Diamonds: '+m.diamonds+'.</p>');},
  async notes(){const r=await api('eco/notes',{read:true});if(r.error)return toast(r.error);
   const rows=(r.notes||[]).map(n=>`<div class="item" style="${n.read?'opacity:.65':''}"><span>${n.kind==='bond'?'🤝':(n.kind==='gift'?'🎁':'🔔')} ${esc(n.text)}</span><span class="small">${new Date(n.at).toLocaleString()}</span></div>`).join('')||'<div class="small">لا شي جديد / nothing new</div>';
@@ -708,9 +755,9 @@ async function openGift(){if(!auth)return toast('Login to send gifts');if(!ECO)a
  const pick=supportLine()+'<div class="pl">'+(meP?'<span class="pill" style="background:'+COL[meP.seat]+';'+(giftTo===meP.seat?'outline:3px solid #fff':'')+'" onclick="giftTo='+meP.seat+';openGift()">'+esc(meP.name)+' (you)</span>':'')+rec.map(p=>'<span class="pill" style="background:'+COL[p.seat]+';'+(p.seat===giftTo?'outline:3px solid #fff':'')+'" onclick="giftTo='+p.seat+';openGift()">'+esc(p.name)+'</span>').join('')+'</div>'
    +(rec.length?'':'<div class="small">You are alone in this room. A gift to yourself is fine: you pay the price and its value lands in your own yakut. Or type a username.</div>')
    +'<input id="gu2" placeholder="username / اسم المستخدم (اختياري)">';
- const tile=g=>'<div class="gift'+(g.kind==='mult'?' mult':'')+'" title="'+g.cost+' coins'+(g.kind==='mult'?', the receiver gets one tenth of it':', the receiver gets all of it')+'" onclick="sendGift(\''+g.id+'\')"><b>'+g.emoji+'</b>'+esc(g.name)+'<br>'+kc(g.cost)+'🪙'+(g.kind==='mult'?'<div class="mrecv">→ 1/10</div>':'')+'</div>';
+ const tile=g=>giftTile(g,"sendGift('"+g.id+"')");
  const rel=['love','friend','brother'].map(t=>'<div class="gift" title="'+esc(BOND[t].en)+'" onclick="sendBond((document.getElementById(\'gu2\')||{}).value||((S.players.find(p=>p.seat===giftTo)||{}).user||\'\'),\''+t+'\')"><b>'+BOND[t].e+'</b>'+BOND[t].ar+'<br>'+kc((ECO.bondPrices||{})[t])+'🪙</div>').join('');
- modal('🎁 Gift · 🪙 '+ECO.me.coins, pick+'<div class="grid">'+ECO.gifts.filter(g=>g.kind!=='mult'&&!g.season).map(tile).join('')+'</div>'
+ modal('🎁 Gift · 🪙 '+ECO.me.coins, pick+giftGroups(tile)
   +'<b>🎰 Multiplier gifts</b><div class="small">The tile says its value; the receiver gets one tenth of it. Rarely you get 5x or 10x back.</div><div class="grid">'+ECO.gifts.filter(g=>g.kind==='mult').map(tile).join('')+'</div>'
   +(ECO.gifts.some(g=>g.season)?'<b>🎉 '+esc((ECO.season||{}).label||'Season')+'</b><div class="grid">'+ECO.gifts.filter(g=>g.season).map(tile).join('')+'</div>':'')
   +'<b>💞 Relationship gifts</b><div class="grid">'+rel+'</div><div class="small">The relationship is made the moment the gift is sent.</div>'

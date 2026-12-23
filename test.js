@@ -334,6 +334,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok('room discovery shows types', types.includes('dominoes') || types.includes('tod') || types.includes('lang'), JSON.stringify(types));
 
   // ---- gifts, diamonds, VIP and the leaderboards ----
+  // ---- the gift catalogue: nothing empty, nothing half defined ----
+  {
+    const cat = await post('/api/eco/me', { auth });
+    const gifts = cat.gifts || [], cats = cat.categories || [];
+    const ids = gifts.map(g => g.id), costs = gifts.map(g => g.cost);
+    ok('every gift has an Arabic and an English name', gifts.length > 20 && gifts.every(g => g.name && g.nameAr && g.name !== g.nameAr), JSON.stringify(gifts.filter(g => !g.name || !g.nameAr).map(g => g.id)));
+    ok('every gift has a category that the app knows', cats.length >= 6 && gifts.every(g => cats.some(c => c.id === g.category)), JSON.stringify(gifts.filter(g => !cats.some(c => c.id === g.category)).map(g => g.id)));
+    ok('every gift has a price above zero and an icon', gifts.every(g => g.cost > 0 && g.icon), JSON.stringify(gifts.filter(g => !(g.cost > 0 && g.icon)).map(g => g.id)));
+    const fixedCosts = gifts.filter(g => g.kind !== 'mult').map(g => g.cost);
+    ok('gift ids are unique, and the fixed shelf prices are too', new Set(ids).size === ids.length && new Set(fixedCosts).size === fixedCosts.length, ids.length + ' ids, ' + new Set(fixedCosts).size + ' fixed prices');
+    const byCat = {}; gifts.forEach(g => { byCat[g.category] = (byCat[g.category] || 0) + 1; });
+    ok('all six categories are stocked', ['flowers', 'sweets', 'coffee', 'jewellery', 'cars', 'fantasy'].every(c => byCat[c] >= 3), JSON.stringify(byCat));
+    ok('the catalogue runs from cheap to very expensive', Math.min(...costs) <= 10 && Math.max(...costs) >= 100000, Math.min(...costs) + ' -> ' + Math.max(...costs));
+    const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const drawn = new Set((page.match(/^\w+:'</gm) || []).map(x => x.replace(/:'<$/, '')));
+    const need = [...new Set(gifts.map(g => g.icon))];
+    ok('every icon a gift names is drawn in the page', need.every(n => page.includes('\n' + n + ":'<")), JSON.stringify(need.filter(n => !page.includes('\n' + n + ":'<"))));
+    ok('the gifts screen groups by category', page.includes('function giftGroups') && page.includes('giftGroups(tile)'));
+  }
   const gBefore = { a: (await post('/api/eco/me', { auth })).me.coins, b: (await post('/api/eco/me', { auth: auth2 })).me.diamonds };
   const g1 = await post('/api/eco/giftuser', { auth, username: uname2, gift: 'g5', qty: 1 });
   ok('a gift can be sent to another account', g1.ok === true, JSON.stringify(g1));

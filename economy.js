@@ -1,17 +1,70 @@
 // Economy, levels, VIP, medals, shop, tasks, CP. All virtual, no real money.
-// Gift tiers: a 1-2-5 ladder from 5 coins to 100,000. Every gift delivers its stated value,
-// and a gift can rarely pay the sender a multiplier of its value on top (see the server).
-const TIERS = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
-const GIFT_EMOJI = { 5: '🌹', 10: '🧁', 20: '💐', 50: '💖', 100: '🎂', 200: '🎈', 500: '🏎️', 1000: '💍', 2000: '🏰', 5000: '🚀', 10000: '🦁', 20000: '👑', 50000: '💎', 100000: '🏆' };
-const GIFTS = TIERS.map(v => ({ id: 'g' + v, name: v >= 1000 ? (v / 1000) + 'k' : String(v), emoji: GIFT_EMOJI[v], cost: v, kind: 'fixed', recvPct: 100 }));
+// Gift catalogue. Every gift carries a name in Arabic and English, a category, a coin price and
+// an icon the app draws itself. The original 1-2-5 ladder keeps its ids and prices, so anything
+// already bought or recorded still resolves; the extra gifts fill the categories around it.
+const CATEGORIES = [
+  { id: 'flowers', ar: 'زهور', en: 'Flowers' },
+  { id: 'sweets', ar: 'حلويات', en: 'Sweets' },
+  { id: 'coffee', ar: 'قهوة وأتاي', en: 'Coffee and tea' },
+  { id: 'jewellery', ar: 'مجوهرات', en: 'Jewellery' },
+  { id: 'cars', ar: 'سيارات', en: 'Cars' },
+  { id: 'fantasy', ar: 'خيال', en: 'Fantasy' },
+  { id: 'multiplier', ar: 'مردودية', en: 'Multiplier' }
+];
+// id, English name, Arabic name, category, price in coins, emoji (kept for the room animation), icon
+const G = (id, en, ar, cat, cost, emoji, icon) => ({ id, name: en, nameAr: ar, category: cat, cost, emoji, icon, kind: 'fixed', recvPct: 100 });
+const GIFTS = [
+  G('g5', 'Rose', 'وردة', 'flowers', 5, '🌹', 'bloom'),
+  G('n_jasmine', 'Jasmine', 'ياسمين', 'flowers', 8, '🌼', 'bloom'),
+  G('g10', 'Cupcake', 'كب كيك', 'sweets', 10, '🧁', 'cupcake'),
+  G('n_macarons', 'Macarons', 'ماكارون', 'sweets', 15, '🍪', 'candy'),
+  G('g20', 'Rose bouquet', 'باقة ورد', 'flowers', 20, '💐', 'bouquet'),
+  G('n_minttea', 'Mint tea', 'أتاي بالنعناع', 'coffee', 25, '🍵', 'cup'),
+  G('n_sunflower', 'Sunflower', 'عبّاد الشمس', 'flowers', 30, '🌻', 'bloom'),
+  G('n_coffee', 'Coffee', 'قهوة', 'coffee', 35, '☕', 'cup'),
+  G('n_dates', 'Premium dates', 'تمر فاخر', 'sweets', 40, '🌴', 'dates'),
+  G('g50', 'Chocolate box', 'علبة شوكولا', 'sweets', 50, '🍫', 'box'),
+  G('n_halwa', 'Moroccan halwa', 'حلوة مغربية', 'sweets', 60, '🍮', 'cake'),
+  G('n_baklava', 'Baklava', 'بقلاوة', 'sweets', 90, '🍯', 'box'),
+  G('g100', 'Birthday cake', 'كيكة عيد ميلاد', 'sweets', 100, '🎂', 'cake'),
+  G('n_dallah', 'Coffee dallah', 'دلّة قهوة', 'coffee', 150, '🏺', 'pot'),
+  G('g200', 'Candy jar', 'جرّة بونبون', 'sweets', 200, '🍬', 'candy'),
+  G('n_scooter', 'Scooter', 'سكوتر', 'cars', 250, '🛵', 'bike'),
+  G('n_orchid', 'Orchid', 'أوركيد', 'flowers', 300, '🌸', 'bloom'),
+  G('n_espresso', 'Coffee set', 'طقم قهوة', 'coffee', 400, '☕', 'pot'),
+  G('g500', 'Race car', 'سيارة سباق', 'cars', 500, '🏎️', 'car'),
+  G('n_bracelet', 'Bracelet', 'سوار', 'jewellery', 600, '📿', 'ring'),
+  G('n_lamp', 'Magic lamp', 'قنديل سحري', 'fantasy', 700, '🧞', 'lamp'),
+  G('n_flowercrown', 'Flower crown', 'إكليل زهور', 'flowers', 800, '🌺', 'wreath'),
+  G('n_earrings', 'Earrings', 'حلق', 'jewellery', 900, '💠', 'gem'),
+  G('g1000', 'Gold ring', 'خاتم ذهب', 'jewellery', 1000, '💍', 'ring'),
+  G('n_motorbike', 'Motorbike', 'موتور', 'cars', 1200, '🏍️', 'bike'),
+  G('n_necklace', 'Necklace', 'قلادة', 'jewellery', 1500, '📿', 'gem'),
+  G('g2000', 'Castle', 'قلعة', 'fantasy', 2000, '🏰', 'castle'),
+  G('n_falcon', 'Falcon', 'صقر', 'fantasy', 2500, '🦅', 'falcon'),
+  G('n_watch', 'Gold watch', 'ساعة ذهبية', 'jewellery', 3000, '⌚', 'watch'),
+  G('n_dragon', 'Dragon', 'تنين', 'fantasy', 4000, '🐉', 'dragon'),
+  G('g5000', 'Luxury car', 'سيارة فخمة', 'cars', 5000, '🚗', 'car'),
+  G('n_horse', 'Arabian horse', 'حصان عربي', 'fantasy', 6000, '🐎', 'horse'),
+  G('n_suv', 'SUV', 'سيارة دفع رباعي', 'cars', 8000, '🚙', 'car'),
+  G('g10000', 'Lion', 'أسد', 'fantasy', 10000, '🦁', 'lion'),
+  G('n_carpet', 'Flying carpet', 'بساط الريح', 'fantasy', 12000, '🧞', 'carpet'),
+  G('g20000', 'Crown', 'تاج', 'jewellery', 20000, '👑', 'crown'),
+  G('n_sportscar', 'Sports car', 'سيارة رياضية', 'cars', 25000, '🏎️', 'car'),
+  G('g50000', 'Diamond', 'ألماسة', 'jewellery', 50000, '💎', 'gem'),
+  G('n_rocket', 'Rocket', 'صاروخ', 'fantasy', 60000, '🚀', 'rocket'),
+  G('g100000', 'Legend trophy', 'كأس الأسطورة', 'fantasy', 100000, '🏆', 'trophy'),
+  G('n_palace', 'Palace', 'قصر', 'fantasy', 150000, '🏯', 'castle')
+];
 // Multiplier gifts (هدايا المردودية): the tile states its value, but the receiver only gets a tenth of it.
 // The sender has the rare chance of a multiple back, which is the whole point of the tile.
 const MULT_GIFTS = [
-  { id: 'm100', name: '100', emoji: '🎰', cost: 100, kind: 'mult', recvPct: 10 },
-  { id: 'm1000', name: '1k', emoji: '🎲', cost: 1000, kind: 'mult', recvPct: 10 },
-  { id: 'm10000', name: '10k', emoji: '🎯', cost: 10000, kind: 'mult', recvPct: 10 },
-  { id: 'm100000', name: '100k', emoji: '💫', cost: 100000, kind: 'mult', recvPct: 10 }
+  { id: 'm100', name: 'Multiplier 100', nameAr: 'مردودية ١٠٠', category: 'multiplier', icon: 'dice', emoji: '🎰', cost: 100, kind: 'mult', recvPct: 10 },
+  { id: 'm1000', name: 'Multiplier 1k', nameAr: 'مردودية ١٠٠٠', category: 'multiplier', icon: 'dice', emoji: '🎲', cost: 1000, kind: 'mult', recvPct: 10 },
+  { id: 'm10000', name: 'Multiplier 10k', nameAr: 'مردودية ١٠٠٠٠', category: 'multiplier', icon: 'dice', emoji: '🎯', cost: 10000, kind: 'mult', recvPct: 10 },
+  { id: 'm100000', name: 'Multiplier 100k', nameAr: 'مردودية ١٠٠٠٠٠', category: 'multiplier', icon: 'dice', emoji: '💫', cost: 100000, kind: 'mult', recvPct: 10 }
 ];
+const TIERS = GIFTS.filter(g => g.id.startsWith('g')).map(g => g.cost);
 const SHOP = [
   { id: 'theme_classic', type: 'theme', name: 'Classic', cost: 0, data: { colors: ['#e53935', '#43a047', '#fbc02d', '#1e88e5'], bg: '#1b1233' } },
   { id: 'theme_ocean', type: 'theme', name: 'Ocean', cost: 300, data: { colors: ['#ff7043', '#26a69a', '#ffd54f', '#039be5'], bg: '#08304a' } },
@@ -90,4 +143,4 @@ function me(u) {
     tasks: TASKS.map(t => ({ id: t.id, need: t.need, reward: t.reward, have: Math.min(u.tasks[t.key], t.need), claimed: u.tasks.claimed.includes(t.id) })),
     theme: (SHOP.find(s => s.id === u.eq.theme) || SHOP[0]).data };
 }
-module.exports = { fix, GIFTS, MULT_GIFTS, TIERS, LEVEL_DEFAULTS, setLevels, levelOf, SHOP, VIP, PACKS, TASKS, MEDALS, FILTER, day, lvlOf, ensure, vipLvl, medals, addXp, publicInfo, me };
+module.exports = { fix, GIFTS, CATEGORIES, MULT_GIFTS, TIERS, LEVEL_DEFAULTS, setLevels, levelOf, SHOP, VIP, PACKS, TASKS, MEDALS, FILTER, day, lvlOf, ensure, vipLvl, medals, addXp, publicInfo, me };

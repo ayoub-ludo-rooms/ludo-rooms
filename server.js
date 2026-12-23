@@ -538,7 +538,7 @@ function ecoApi(url, b, res) {
     }
     return bad('unknown');
   }
-  if (A === 'me') return ok({ gifts: allGifts(), season: (db.season && db.season.on) ? { label: db.season.label } : null, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate(), bondPrices: bondPrices() });
+  if (A === 'me') return ok({ gifts: allGifts(), categories: E.CATEGORIES, season: (db.season && db.season.on) ? { label: db.season.label } : null, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate(), bondPrices: bondPrices() });
   if (A === 'daily') {
     if (u.lastDaily === E.day()) return bad('already_claimed');
     const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); u.streak = u.lastDaily === y ? u.streak + 1 : 1; u.lastDaily = E.day();
