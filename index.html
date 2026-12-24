@@ -115,6 +115,20 @@ hr{border:0;border-top:1px solid var(--ay-line);opacity:1}
 #coinsbar .wbig{font-family:Georgia,'Times New Roman',serif;font-size:19px;font-weight:700;color:#f0c153}
 #coinsbar .wex{font-size:10px;color:#b9a7c9;direction:ltr;letter-spacing:.02em}
 #coinsbar .wrest{font-size:12px;color:#f6efe2;margin-top:2px}
+
+/* Room skins: the host picks one, only colours change */
+#room[data-style="royal"] #chairs{background:linear-gradient(180deg,#2b2a63,#191741);border-color:#5a58a8}
+#room[data-style="royal"] #rtop{background:linear-gradient(90deg,#3b3a86,#242257)}
+#room[data-style="emerald"] #chairs{background:linear-gradient(180deg,#123a30,#0c2a23);border-color:#2f7a63}
+#room[data-style="emerald"] #rtop{background:linear-gradient(90deg,#175845,#0f3a2e)}
+#room[data-style="rose"] #chairs{background:linear-gradient(180deg,#3d1b33,#2a1224);border-color:#7d4468}
+#room[data-style="rose"] #rtop{background:linear-gradient(90deg,#5a2743,#3a1a2c)}
+#room[data-style="rose"] .chair .av{border-color:#f0a6c8}
+#queue .qwrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 2px}
+#queue .qlabel{font-size:11px;color:#b9a7c9;letter-spacing:.06em;text-transform:uppercase}
+#queue .qchip{display:inline-flex;align-items:center;gap:5px;background:#332248;border:1px solid #4a3563;border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer}
+#queue .qchip:hover{border-color:#e8b33c}
+#queue .qbtn{background:linear-gradient(180deg,#f0c153,#d29a2f);color:#241733;font-weight:700;border-radius:999px;padding:7px 14px;font-size:12.5px;border:0}
 </style></head><body><div class="wrap">
 <div id="brand"><img src="/icon.svg" alt="Aythar" width="46" height="46"><div class="bt"><b>Aythar</b><span>غرف صوتية وألعاب · Voice rooms and games</span></div></div>
 <div id="home" class="card">
@@ -141,8 +155,9 @@ hr{border:0;border-top:1px solid var(--ay-line);opacity:1}
  <div id="err" class="small"></div>
 </div>
 <div id="room" style="display:none">
- <div id="rtop"><div class="rinfo"><span id="rname"></span><span class="small">ID <b id="code"></b> · 👥 <span id="rcount"></span></span> <span id="stakeinfo" class="small"></span></div><button id="cfg" class="ib" title="Chairs" style="display:none">⚙️</button><button id="copy" class="ib" title="Copy link">🔗</button><button id="leave" class="ib" title="Leave">⏻</button></div>
+ <div id="rtop"><div class="rinfo"><span id="rname"></span><span class="small">ID <b id="code"></b> · 👥 <span id="rcount"></span></span> <span id="stakeinfo" class="small"></span></div><button id="stylebtn" class="ib" title="Room style" style="display:none">🎨</button><button id="cfg" class="ib" title="Chairs" style="display:none">⚙️</button><button id="copy" class="ib" title="Copy link">🔗</button><button id="leave" class="ib" title="Leave">⏻</button></div>
  <div id="chairs"></div>
+ <div id="queue"></div>
  <div id="bonds"></div>
  <div id="cardbox" class="card" style="display:none">
   <div class="small" id="cardby"></div>
@@ -285,6 +300,11 @@ const BOND={brother:{e:'🤝',ar:'إخوة',en:'Brothers'},friend:{e:'⭐',ar:'�
 function render(){const lobby=S.status==='lobby';const me=S.players.find(p=>p.seat===S.you)||{};const host=!!me.host;const hp=S.players.find(p=>p.host)||{};
  const TNAME={ludo:'🎲 لودو',dominoes:'🁣 دومينو',tod:'💬 صراحة ولا تحدي',lang:'🌍 '+(S.langs?S.langs[0]+'↔'+S.langs[1]:'تبادل لغات')};
  $('rname').textContent=(TNAME[S.type]||'🎙️')+' · '+(hp.name||'');$('rcount').textContent=S.players.length+'/'+(S.chairs||8);$('cfg').style.display=host?'block':'none';
+ $('room').setAttribute('data-style',S.style||'aubergine');$('stylebtn').style.display=host?'block':'none';
+ {const w=S.waiting||[],mine=S.players.find(p=>p.seat===S.you)||{};const canSeat=host||!!mine.cohost;
+  const chips=w.map(p=>`<span class="qchip" onclick="${canSeat?`pickMic(${p.seat})`:`dropMic(${p.seat})`}" title="${canSeat?'Seat':'Leave the queue'}">${p.avatar||'🙂'} ${esc(p.name)}${canSeat?' ⬆':''}</span>`).join('');
+  const ask=(mine.chair==null)?`<button class="qbtn" onclick="raiseHand()">${S.queued?'✋ في الانتظار · Waiting':'✋ اطلب المايك · Ask for the mic'}</button>`:'';
+  $('queue').innerHTML=(w.length||ask)?`<div class="qwrap">${ask}${chips?`<span class="qlabel">${w.length} waiting</span>`+chips:''}</div>`:'';}
  const locked=S.locked||[];
  const bondOf=(a,b)=>{if(!a||!b||!a.user||!b.user)return null;const x=(a.bonds||[]).find(z=>String(z.with).toLowerCase()===String(b.user).toLowerCase());return x?x.type:null;};
  $('chairs').innerHTML=Array.from({length:S.chairs||8},(_,i)=>{const p=S.players.find(x=>x.chair===i);
@@ -446,6 +466,10 @@ let curInv=null;
 function inviteFx(d){curInv=d;modal('💌 Chair invite',`<div style="text-align:center"><b>${esc(d.from)}</b> invites you to sit on chair ${d.chair+1}<div class="row" style="margin-top:12px;justify-content:center"><button onclick="invReply(true)">✅ Accept / قبول</button><button class="sec" onclick="invReply(false)">❌ Decline / رفض</button></div></div>`);}
 async function invReply(a){if(!curInv)return;const id=curInv.id;curInv=null;closeModal();const r=await api('invreply',{id,accept:a});if(r.error)return toast('⚠ '+r.error);if(a)startMic();}
 async function sitAt(i){closeModal();const r=await api('sit',{i});if(r.error)return toast('⚠ '+r.error);startMic();}
+async function raiseHand(){const r=await api('raise',{});if(r.error)return toast('⚠ '+r.error);toast(r.queued?'✋ You are in the queue':'Left the queue');}
+async function pickMic(seat){const r=await api('queuepick',{seat});if(r.error)return toast('⚠ '+r.error);toast('⬆ Seated');}
+async function dropMic(seat){const r=await api('queuedrop',{seat});if(r.error)return toast('⚠ '+r.error);}
+const STYLE_NAMES={aubergine:'أرجواني · Aubergine',royal:'ملكي · Royal',emerald:'زمردي · Emerald',rose:'وردي · Rose'};
 async function startMic(){const me=S.players.find(p=>p.seat===S.you);if(me&&me.voice)return;
  try{if(!navigator.mediaDevices)throw 0;local=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}catch{$('voicemsg').textContent='🎙️ Mic blocked or needs https. You are seated and can listen.';return;}
  $('voicemsg').textContent='';watch(S.you,local);await api('voice',{on:true});}
@@ -463,6 +487,7 @@ function bondMenu(u){if(!auth)return toast('Login first');const pr=(ECO.bondPric
 async function sendBond(u,t){const r=await ecoCall('bondgift',{username:u,type:t});if(r.ok){closeModal();if(r.jackpot)jackpotFx(r.mult,r.jackpot);else toast('✅ '+(BOND[t]?BOND[t].ar:t)+' · '+r.price+'🪙');}}
 window.chairTap=chairTap;window.sitAt=sitAt;window.profile=profile;window.standUp=standUp;window.addFriend=addFriend;window.reportP=reportP;window.bondMenu=bondMenu;window.sendBond=sendBond;window.api=api;
 $('cfg').onclick=()=>modal('🪑 Number of chairs',[8,12,16,20].map(n=>`<button class="${(S.chairs||8)===n?'':'sec'}" style="width:100%" onclick="api('setchairs',{n:${n}});closeModal()">${n} chairs${(S.chairs||8)===n?' ✓':''}</button>`).join('')+'<p class="small">Room capacity follows the chairs. People on removed chairs stand up.</p>');
+$('stylebtn').onclick=()=>modal('🎨 Room style',Object.keys(STYLE_NAMES).map(k=>`<button class="${(S.style||'aubergine')===k?'':'sec'}" style="width:100%" onclick="api('setstyle',{style:'${k}'}).then(()=>closeModal())">${STYLE_NAMES[k]}${(S.style||'aubergine')===k?' ✓':''}</button>`).join('')+'<p class="small">Only the colours change; the chairs and the games stay the same.</p>');
 // speaking indicators
 const AC=window.AudioContext||window.webkitAudioContext;let actx=null;const spk={};
 function watch(seat,stream){try{actx=actx||new AC();const src=actx.createMediaStreamSource(stream);const an=actx.createAnalyser();an.fftSize=256;src.connect(an);spk[seat]={an,buf:new Uint8Array(an.frequencyBinCount)};}catch{}}

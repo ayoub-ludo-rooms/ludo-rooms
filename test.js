@@ -493,6 +493,30 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const blockedJoin = await post('/api/join', { code: blockRoom.code, auth: a3, name: u3 });
   ok('a blocked user cannot join a room the blocker is in', blockedJoin.error === 'blocked_in_room', JSON.stringify(blockedJoin));
   const unblk = await post('/api/block', { auth, username: u3, on: false });
+
+  // ---- the mic queue and the room skins ----
+  const qRoom = await post('/api/create', { auth, name: uname, type: 'tod', public: false, style: 'emerald' });
+  const qState0 = (await post('/api/poll', { code: qRoom.code, token: qRoom.token })).state;
+  ok('a room opens on the style the host picked', qState0.style === 'emerald', String(qState0.style));
+  const qJoin = await post('/api/join', { code: qRoom.code, auth: a3, name: u3 });
+  const qSeat = (await post('/api/poll', { code: qRoom.code, token: qJoin.token })).state.you;
+  const qRaise = await post('/api/raise', { code: qRoom.code, token: qJoin.token });
+  ok('a player without a chair can ask for the mic', qRaise.ok === true && qRaise.queued === true, JSON.stringify(qRaise));
+  const qHost = (await post('/api/poll', { code: qRoom.code, token: qRoom.token })).state;
+  ok('the host sees who is waiting', (qHost.waiting || []).some(p => p.seat === qSeat), JSON.stringify(qHost.waiting));
+  const pickSelf = await post('/api/queuepick', { code: qRoom.code, token: qJoin.token, seat: qSeat });
+  ok('a plain player cannot seat himself from the queue', pickSelf.error === 'host_only', JSON.stringify(pickSelf));
+  const pick = await post('/api/queuepick', { code: qRoom.code, token: qRoom.token, seat: qSeat });
+  ok('the host brings a waiting player up to a chair', pick.ok === true && typeof pick.chair === 'number', JSON.stringify(pick));
+  const qAfter = (await post('/api/poll', { code: qRoom.code, token: qJoin.token })).state;
+  const seated = qAfter.players.find(p => p.seat === qSeat) || {};
+  ok('he is seated and off the queue', seated.chair === pick.chair && !(qAfter.waiting || []).some(p => p.seat === qSeat), JSON.stringify({ chair: seated.chair, waiting: qAfter.waiting }));
+  const styleByPlayer = await post('/api/setstyle', { code: qRoom.code, token: qJoin.token, style: 'rose' });
+  ok('only the host changes the room style', styleByPlayer.error === 'host_only', JSON.stringify(styleByPlayer));
+  const styleSet = await post('/api/setstyle', { code: qRoom.code, token: qRoom.token, style: 'rose' });
+  const qStyled = (await post('/api/poll', { code: qRoom.code, token: qRoom.token })).state;
+  ok('the host changes the room style', styleSet.ok === true && qStyled.style === 'rose', JSON.stringify({ style: qStyled.style }));
+
   const afterUnblock = await post('/api/join', { code: blockRoom.code, auth: a3, name: u3 });
   ok('unblocking lets them join again', unblk.ok === true && !!afterUnblock.token, JSON.stringify({ ok: unblk.ok, joined: !!afterUnblock.token }));
 

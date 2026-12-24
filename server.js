@@ -57,7 +57,10 @@ function publicState(r, me) {
     ce: r.ce ? CE.view(r.ce, me ? me.seat : 0) : null,
     dom: r.dom ? { chain: r.dom.chain.slice(-60), ends: r.dom.ends, turn: r.dom.turn, boneyard: r.dom.boneyard.length, seats: r.dom.seats, passes: r.dom.passes, hand: me ? (r.dom.hand[me.seat] || []) : [], counts: Object.fromEntries(r.dom.seats.map(x => [x, (r.dom.hand[x] || []).length])) } : null, pot: r.stake * gp(r).length, locked: r.locked || [], chairs: r.chairs || 8, status: r.status, turn: r.turn, dice: r.dice, movable: r.movable, pieces: r.pieces, winners: r.winners, log: r.log,
     players: r.players.map(p => ({ seat: p.seat, name: p.name, avatar: p.avatar, voice: !!p.voice, muted: !!p.muted, user: p.user, ...E.publicInfo(dbUser(p.user)), bot: p.bot, host: p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, hostMuted: !!p.hostMuted, cohost: !!p.cohost, connected: p.bot || p.connected, finished: p.finished })),
-    chat: r.chat.slice(-60), you: me ? me.seat : null
+    chat: r.chat.slice(-60), you: me ? me.seat : null,
+    style: r.style || 'aubergine',
+    waiting: (r.waiting || []).map(t => { const p = r.players.find(x => x.token === t); return p ? { seat: p.seat, name: p.name, avatar: p.avatar } : null; }).filter(Boolean),
+    queued: !!(me && (r.waiting || []).includes(me.token))
   };
 }
 function emit(r, name, data, token) { // SSE push plus a queue for clients that poll (tunnels/proxies that buffer SSE)
@@ -228,6 +231,8 @@ function langMatch(u) { // returns a room the user was just matched into, or nul
   save(); broadcast(r);
   return { room: r, player: a, partner: other.username, shared };
 }
+// Room skins the host can switch: they only change colour, never behaviour.
+const ROOM_STYLES = ['aubergine', 'royal', 'emerald', 'rose'];
 const STAKES = [0, 100, 500, 1000, 5000], FEE = 0.1;
 // A stake is paid from bought coins first and then from earlier winnings, and each payment remembers
 // its split so a refund gives back exactly what was taken. Winnings live in their own pot: they can be
@@ -920,7 +925,7 @@ async function api(req, res, url) {
     const stake = TYPE !== 'tod' && TYPE !== 'lang' ? (STAKES.includes(+b.stake) ? +b.stake : 0) : 0;
     const r = createRoom(); r.type = TYPE;
     if (TYPE === 'lang') { const PAIRS = [['العربية', 'English'], ['العربية', 'Français'], ['العربية', 'Español'], ['العربية', 'Türkçe']]; r.langs = PAIRS[Math.max(0, Math.min(3, parseInt(b.pair) || 0))]; }
-    r.stake = stake; r.chairs = [8, 12, 16, 20].includes(+b.chairs) ? +b.chairs : 8; r.public = !!b.public;
+    r.stake = stake; r.chairs = [8, 12, 16, 20].includes(+b.chairs) ? +b.chairs : 8; r.public = !!b.public; r.style = ROOM_STYLES.includes(b.style) ? b.style : 'aubergine'; r.waiting = [];
     const er = escrow(r, acct); if (er) { rooms.delete(r.code); return send(res, 400, { error: er }); } const p = addPlayer(r, b.name, false, acct); creditInvite(acct, b.ref); save(); return send(res, 200, { code: r.code, token: p.token }); }
   const r = rooms.get(String(b.code || url.split('/')[3] || '').toUpperCase());
   if (url === '/api/join') {
@@ -944,7 +949,7 @@ async function api(req, res, url) {
   if (url === '/api/addbot') { if (!me.host || r.status !== 'lobby' || r.stake) return send(res, 400, { error: r.stake ? 'no_bots_in_stake_rooms' : 'not_allowed' }); addPlayer(r, 'Bot ' + gp(r).length, true); }
   else if (url === '/api/leave') {
     if (r.status !== 'lobby' && !me.spec) return send(res, 400, { error: 'game_started' });
-    if (!me.spec) refund(r, me); r.players = r.players.filter(p => p !== me); save();
+    if (!me.spec) refund(r, me); r.waiting = (r.waiting || []).filter(t => t !== me.token); r.players = r.players.filter(p => p !== me); save();
     if (!r.players.some(p => !p.bot)) { rooms.delete(r.code); return send(res, 200, { ok: true }); }
     if (!r.players.some(p => p.host)) r.players.filter(p => !p.bot).sort((a, b) => (a.spec ? 1 : 0) - (b.spec ? 1 : 0))[0].host = true;
   }
@@ -1056,6 +1061,27 @@ async function api(req, res, url) {
     if (!b.accept) { r.chat.push({ name: '💌', seat: me.seat, text: me.name + ' declined the chair invite', at: Date.now() }); }
     else { if (r.players.some(p => p.chair === inv.chair && p !== me)) return send(res, 400, { error: 'chair_taken' }); if ((r.locked || []).includes(inv.chair) && !inv.fromHost) return send(res, 400, { error: 'chair_locked' }); me.chair = inv.chair; r.chat.push({ name: '💌', seat: me.seat, text: me.name + ' took chair ' + (inv.chair + 1), at: Date.now() }); } }
   else if (url === '/api/setchairs') { if (!me.host) return send(res, 403, { error: 'host_only' }); const n = +b.n; if (![8, 12, 16, 20].includes(n)) return send(res, 400, { error: 'bad_count' }); r.chairs = n; r.locked = (r.locked || []).filter(x => x < n); r.players.forEach(p => { if (p.chair != null && p.chair >= n) { p.chair = null; p.voice = false; p.muted = false; } }); }
+  else if (url === '/api/raise') { // a spectator asks for the mic: the host sees the queue and seats whoever he picks
+    if (me.chair != null) return send(res, 400, { error: 'already_seated' });
+    r.waiting = (r.waiting || []).filter(t => t !== me.token);
+    if (!b.off) r.waiting.push(me.token);
+    emit(r, 'room', publicState(r, me)); broadcast(r); save(); return send(res, 200, { ok: true, queued: !!b.off ? false : true, waiting: (r.waiting || []).length });
+  }
+  else if (url === '/api/queuepick') { // host or co-host brings a waiting player up to a free chair
+    if (!me.host && !me.cohost) return send(res, 403, { error: 'host_only' });
+    const t = r.players.find(p => p.seat === +b.seat && (r.waiting || []).includes(p.token)); if (!t) return send(res, 404, { error: 'not_waiting' });
+    const taken = new Set(r.players.filter(p => p.chair != null).map(p => p.chair));
+    let chair = -1; for (let i = 0; i < (r.chairs || 8); i++) if (!taken.has(i) && !(r.locked || []).includes(i)) { chair = i; break; }
+    if (chair < 0) return send(res, 400, { error: 'no_free_chair' });
+    t.chair = chair; t.spec = false; r.waiting = r.waiting.filter(x => x !== t.token);
+    emit(r, 'room', publicState(r, me)); broadcast(r); save(); return send(res, 200, { ok: true, chair });
+  }
+  else if (url === '/api/queuedrop') { // the player leaves the queue, or the host removes him from it
+    const t = r.players.find(p => p.seat === +b.seat); if (!t) return send(res, 404, { error: 'no_such_player' });
+    if (t !== me && !me.host && !me.cohost) return send(res, 403, { error: 'host_only' });
+    r.waiting = (r.waiting || []).filter(x => x !== t.token); broadcast(r); save(); return send(res, 200, { ok: true });
+  }
+  else if (url === '/api/setstyle') { if (!me.host) return send(res, 403, { error: 'host_only' }); if (!ROOM_STYLES.includes(b.style)) return send(res, 400, { error: 'bad_style' }); r.style = b.style; broadcast(r); save(); return send(res, 200, { ok: true, style: r.style }); }
   else if (url === '/api/stand') { me.chair = null; me.voice = false; me.muted = false; }
   else if (url === '/api/lockchair') { if (!me.host) return send(res, 403, { error: 'host_only' }); const i = +b.i; r.locked = (r.locked || []).filter(x => x !== i); if (b.on) { r.locked.push(i); r.players.forEach(p => { if (p.chair === i && !p.host) { p.chair = null; p.voice = false; p.muted = false; } }); } }
   else if (url === '/api/hostmute') { if (!me.host && !me.cohost) return send(res, 403, { error: 'host_only' }); const t = r.players.find(p => p.seat === b.seat); if (t) { t.hostMuted = !!b.on; t.muted = !!b.on; } }
