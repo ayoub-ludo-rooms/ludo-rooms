@@ -158,7 +158,7 @@ hr{border:0;border-top:1px solid var(--ay-line);opacity:1}
  <div id="err" class="small"></div>
 </div>
 <div id="room" style="display:none">
- <div id="rtop"><div class="rinfo"><span id="rname"></span><span class="small">ID <b id="code"></b> · 👥 <span id="rcount"></span></span> <span id="stakeinfo" class="small"></span></div><button id="stylebtn" class="ib" title="Room style" style="display:none">🎨</button><button id="cfg" class="ib" title="Chairs" style="display:none">⚙️</button><button id="copy" class="ib" title="Copy link">🔗</button><button id="leave" class="ib" title="Leave">⏻</button></div>
+ <div id="rtop"><div class="rinfo"><span id="rname"></span><span class="small">ID <b id="code"></b> · 👥 <span id="rcount"></span></span> <span id="stakeinfo" class="small"></span></div><button id="gbtn" class="ib" title="Games">🎮</button><button id="stylebtn" class="ib" title="Room style" style="display:none">🎨</button><button id="cfg" class="ib" title="Chairs" style="display:none">⚙️</button><button id="copy" class="ib" title="Copy link">🔗</button><button id="leave" class="ib" title="Leave">⏻</button></div>
  <div id="chairs"></div>
  <div id="queue"></div>
  <div id="bonds"></div>
@@ -491,6 +491,7 @@ async function sendBond(u,t){const r=await ecoCall('bondgift',{username:u,type:t
 window.chairTap=chairTap;window.sitAt=sitAt;window.profile=profile;window.standUp=standUp;window.addFriend=addFriend;window.reportP=reportP;window.bondMenu=bondMenu;window.sendBond=sendBond;window.api=api;
 $('cfg').onclick=()=>modal('🪑 Number of chairs',[8,12,16,20].map(n=>`<button class="${(S.chairs||8)===n?'':'sec'}" style="width:100%" onclick="api('setchairs',{n:${n}});closeModal()">${n} chairs${(S.chairs||8)===n?' ✓':''}</button>`).join('')+'<p class="small">Room capacity follows the chairs. People on removed chairs stand up.</p>');
 $('stylebtn').onclick=()=>modal('🎨 Room style',Object.keys(STYLE_NAMES).map(k=>`<button class="${(S.style||'aubergine')===k?'':'sec'}" style="width:100%" onclick="api('setstyle',{style:'${k}'}).then(()=>closeModal())">${STYLE_NAMES[k]}${(S.style||'aubergine')===k?' ✓':''}</button>`).join('')+'<p class="small">Only the colours change; the chairs and the games stay the same.</p>');
+$('gbtn').onclick=()=>{const soon=(t)=>`<div class="gift" style="opacity:.45"><b style="font-size:24px">${t.e}</b>${t.ar}<div class="small">قريباً</div></div>`;modal('🎮 ألعاب الغرفة · Room games','<div class="small" style="margin-bottom:8px">العجلة كتلعب بوحدك، والنتيجة كتظهر فالغرفة. ألعاب الغرفة (لودو، دومينو، جاكارو، ليير، كارطة) كيبداها صاحب الغرفة من زر البدء.</div>'+'<div class="grid"><div class="gift" onclick="closeModal();VIEWS.wheel()"><b style="font-size:24px">🎡</b>عجلة<div class="small">95.83%</div></div>'+[{e:'🎰',ar:'سلوتس'},{e:'🚀',ar:'صاروخ'},{e:'🎲',ar:'نرد'},{e:'💣',ar:'ألغام'},{e:'⚔️',ar:'PK'}].map(soon).join('')+'</div>'+'<p class="small">الكوينز داخلية، والأرباح كتذهب لصندوق الأرباح وما كتخرجش.</p>');};
 // speaking indicators
 const AC=window.AudioContext||window.webkitAudioContext;let actx=null;const spk={};
 function watch(seat,stream){try{actx=actx||new AC();const src=actx.createMediaStreamSource(stream);const an=actx.createAnalyser();an.fftSize=256;src.connect(an);spk[seat]={an,buf:new Uint8Array(an.frequencyBinCount)};}catch{}}
