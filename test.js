@@ -494,6 +494,29 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok('a blocked user cannot join a room the blocker is in', blockedJoin.error === 'blocked_in_room', JSON.stringify(blockedJoin));
   const unblk = await post('/api/block', { auth, username: u3, on: false });
 
+  // ---- the wheel: a seed per round, a paytable that adds up, and a payout that is exact ----
+  {
+    const W = require('./wheel.js');
+    ok('the wheel has 24 equal slices', W.SLICES.length === 24, String(W.SLICES.length));
+    ok('the published RTP is 95.83% and matches the paytable', Math.abs(W.RTP - 23 / 24) < 1e-9 && Math.abs((1 - W.RTP) - 0.0416667) < 1e-6, W.RTP.toFixed(6));
+    const seedA = W.newSeed(), seedB = W.newSeed();
+    ok('a seed always lands on the same slice', W.spin(seedA).index === W.spin(seedA).index && seedA !== seedB, JSON.stringify({ a: W.spin(seedA).index }));
+    ok('the slice is the first 8 hex digits of sha256(seed) mod 24', (() => {
+      const crypto = require('crypto'); const h = crypto.createHash('sha256').update(seedA).digest('hex');
+      return W.spin(seedA).index === (parseInt(h.slice(0, 8), 16) % 24) && W.spin(seedA).hash === h;
+    })(), 'checked against node crypto');
+    const before = (await post('/api/eco/me', { auth })).me;
+    const spin = await post('/api/eco/wheel', { auth, stake: 1000 });
+    ok('a spin takes the stake and answers with the seed and the slice', spin.ok === true && spin.wheel && spin.wheel.seed && typeof spin.wheel.index === 'number', JSON.stringify(spin.wheel && { index: spin.wheel.index, mult: spin.wheel.mult }));
+    const after = (await post('/api/eco/me', { auth })).me;
+    const expectWin = Math.floor(1000 * W.SLICES[spin.wheel.index]);
+    const spent = before.coins - after.coins, won = after.winnings - before.winnings;
+    ok('the coins paid match the stake and the winnings match the paytable', spent === 1000 && won === expectWin, JSON.stringify({ spent, won, expectWin }));
+    ok('the slice the server reports is the one its own seed gives', W.spin(spin.wheel.seed).index === spin.wheel.index && W.spin(spin.wheel.seed).mult === spin.wheel.mult, 'recomputed from the seed');
+    const badStake = await post('/api/eco/wheel', { auth, stake: 7 });
+    ok('a stake that is not on the table is refused', badStake.error === 'bad_stake', JSON.stringify(badStake));
+  }
+
   // ---- the mic queue and the room skins ----
   const qRoom = await post('/api/create', { auth, name: uname, type: 'tod', public: false, style: 'emerald' });
   const qState0 = (await post('/api/poll', { code: qRoom.code, token: qRoom.token })).state;

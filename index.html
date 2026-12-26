@@ -138,7 +138,7 @@ hr{border:0;border-top:1px solid var(--ay-line);opacity:1}
   <div class="row"><select id="av" style="flex:0 0 70px;border-radius:10px;font-size:20px"><option>🙂</option><option>😎</option><option>🦁</option><option>🐯</option><option>🦊</option><option>👑</option><option>🔥</option><option>🌙</option><option>⚡</option><option>🐉</option></select>
   <button id="login" class="sec">Login</button><button id="register" class="sec" style="display:none">Register</button></div></div>
  <div id="acct" style="display:none"><div id="onlinebar" style="display:none;background:#143d2a;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:14px"></div><b id="me"></b> <span id="coinsbar" style="margin:0 8px"></span>
-  <div class="row" id="ecobtns" style="margin:8px 0"><button class="sec" onclick="act('view','tasks')">📅 Daily</button><button class="sec" onclick="act('view','shop')">🛍️ Shop</button><button class="sec" onclick="act('view','bag')">🎒 Bag</button><button class="sec" onclick="act('view','vip')">👑 VIP</button><button class="sec" onclick="act('view','medals')">🏅 Medals</button><button class="sec" onclick="act('view','cp')">💞 CP</button><button class="sec" onclick="act('view','bonds')">🤝 Bonds</button><button class="sec" onclick="act('view','coins')">🪙 Buy coins</button><button class="sec" onclick="act('view','profile')">👤 Profile</button><button class="sec" onclick="act('view','gifts')">🎁 Gifts</button><button class="sec" onclick="act('view','top')">🏆 Top</button><button class="sec" onclick="act('view','agents')">🤝 Agents</button><button class="sec" id="adminbtn" style="display:none" onclick="act('view','admin')">🛡️ Admin</button></div> <button id="logout" class="sec" style="float:left;padding:4px 10px">خروج</button>
+  <div class="row" id="ecobtns" style="margin:8px 0"><button class="sec" onclick="act('view','tasks')">📅 Daily</button><button class="sec" onclick="act('view','shop')">🛍️ Shop</button><button class="sec" onclick="act('view','bag')">🎒 Bag</button><button class="sec" onclick="act('view','vip')">👑 VIP</button><button class="sec" onclick="act('view','medals')">🏅 Medals</button><button class="sec" onclick="act('view','cp')">💞 CP</button><button class="sec" onclick="act('view','bonds')">🤝 Bonds</button><button class="sec" onclick="act('view','coins')">🪙 Buy coins</button><button class="sec" onclick="act('view','profile')">👤 Profile</button><button class="sec" onclick="act('view','gifts')">🎁 Gifts</button><button class="sec" onclick="act('view','wheel')">🎡 عجلة · Wheel</button><button class="sec" onclick="act('view','top')">🏆 Top</button><button class="sec" onclick="act('view','agents')">🤝 Agents</button><button class="sec" id="adminbtn" style="display:none" onclick="act('view','admin')">🛡️ Admin</button></div> <button id="logout" class="sec" style="float:left;padding:4px 10px">خروج</button>
   <div class="small" style="margin-top:8px">الأصدقاء / Friends</div><div id="friends"></div>
   <div class="row"><input id="fname" placeholder="username"><button id="addf" class="sec" style="flex:0 0 90px">+ Friend</button></div></div>
  <hr style="opacity:.2"><input id="name" maxlength="16" placeholder="الاسم / Name (guest)">
@@ -554,6 +554,25 @@ const GCAT={flowers:'#f48fb1',sweets:'#ffb74d',coffee:'#d7b98a',jewellery:'#ffe0
 const gcol=g=>g.cost>=50000?'#f7d77a':(GCAT[g.category]||'#e8b33c');
 function gsvg(g,size){const d=GICON[g.icon]||GICON.bloom,c=gcol(g);return '<svg class="gi" width="'+(size||26)+'" height="'+(size||26)+'" viewBox="0 0 24 24" fill="none" stroke="'+c+'" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:'+c+'">'+d+'</svg>';}
 function giftTile(g,onclick){return '<div class="gift'+(g.kind==='mult'?' mult':'')+'" title="'+esc(g.nameAr||g.name)+' · '+esc(g.name)+' · '+g.cost+' coins'+(g.kind==='mult'?', the receiver gets a tenth of it':', the receiver gets all of it')+'" onclick="'+onclick+'">'+gsvg(g)+'<div class="gn">'+esc(g.nameAr||g.name)+'</div><div class="ge">'+esc(g.name)+'</div><div class="gp">'+kc(g.cost)+'🪙</div>'+(g.kind==='mult'?'<div class="mrecv">→ 1/10</div>':'')+'</div>';}
+
+// ---- the wheel: 24 equal slices, server seed per spin ----
+const WCOL={0:'#3a2b52',2:'#7c4dff',3:'#e8b33c',5:'#e040fb'};
+function drawWheel(){const c=$('wh');if(!c||!ECO||!ECO.wheel)return;const g=c.getContext('2d'),sl=ECO.wheel.slices,n=sl.length,R=148,cx=150,cy=150;
+ g.clearRect(0,0,300,300);
+ for(let i=0;i<n;i++){const a0=(i/n)*Math.PI*2-Math.PI/2,a1=((i+1)/n)*Math.PI*2-Math.PI/2;
+  g.beginPath();g.moveTo(cx,cy);g.arc(cx,cy,R,a0,a1);g.closePath();g.fillStyle=WCOL[sl[i]]||'#3a2b52';g.fill();g.strokeStyle='#1b1229';g.lineWidth=1.5;g.stroke();
+  if(sl[i]){g.save();g.translate(cx,cy);g.rotate((a0+a1)/2);g.fillStyle='#1b1229';g.font='bold 13px Georgia';g.textAlign='right';g.textBaseline='middle';g.fillText('×'+sl[i],R-10,0);g.restore();}}
+ g.beginPath();g.arc(cx,cy,26,0,7);g.fillStyle='#241733';g.fill();g.strokeStyle='#e8b33c';g.lineWidth=2;g.stroke();
+ g.fillStyle='#e8b33c';g.font='16px Georgia';g.textAlign='center';g.textBaseline='middle';g.fillText('A',cx,cy+1);}
+async function spinWheel(){const btn=$('whspin');if(!btn||btn.disabled)return;btn.disabled=true;const stake=+$('whstake').value;
+ const r=await api('eco/wheel',{stake});if(r.error){btn.disabled=false;return toast('⚠ '+r.error);}
+ const w=r.wheel;ECO.me=r.me;updateWallet();
+ const n=(w.slices||ECO.wheel.slices).length,seg=360/n,target=-(w.index*seg+seg/2)+360*5;
+ const el=$('whc');el.style.transition='transform 3.1s cubic-bezier(.15,.85,.12,1)';el.style.transform='rotate('+target+'deg)';
+ setTimeout(()=>{$('whres').innerHTML=(w.win>0?'<b style="color:#69f0ae;font-size:16px">×'+w.mult+' · +'+exact(w.win)+' 🪙</b>':'<b style="color:#ff8a80">×0 · لا شي هاد المرة</b>')
+   +'<br><span class="small">seed '+esc(w.seed)+'</span><br><span class="small">sha256 → '+esc(w.hash)+' → أول 8 = '+esc(w.hash.slice(0,8))+' → mod '+n+' = '+w.index+'</span>';
+  $('whhist').innerHTML='<b>آخر الدورات</b>'+(r.history||[]).map(h=>'<div class="item"><span>'+new Date(h.at).toLocaleTimeString()+' · '+kc(h.stake)+' 🪙</span><b style="color:'+(h.win>0?'#69f0ae':'#ff8a80')+'">×'+h.mult+(h.win>0?' +'+exact(h.win):'')+'</b></div>').join('');
+  btn.disabled=false;},3200);}
 function giftGroups(fn){const cats=(ECO.categories||[]),list=ECO.gifts.filter(g=>g.kind!=='mult'&&!g.season);
  const known=new Set(cats.map(c=>c.id));
  let out=cats.map(c=>{const gl=list.filter(g=>g.category===c.id);return gl.length?'<div class="cathead"><b>'+esc(c.ar)+'</b><span>'+esc(c.en)+'</span><i>'+gl.length+'</i></div><div class="grid">'+gl.map(fn).join('')+'</div>':'';}).join('');
@@ -632,6 +651,15 @@ const VIEWS={
  async tasks(){await loadEco();const m=ECO.me;modal('📅 Activity center',`<div class="item"><span>Daily check-in (streak ${m.streak} 🔥)</span><button ${m.dailyDone?'disabled':''} onclick="act('daily')">${m.dailyDone?'Done':'Claim'}</button></div>`+
   m.tasks.map(t=>`<div class="item"><span>${{play:'Play 3 games',win:'Win a game',gift:'Send a gift'}[t.id]} (${t.have}/${t.need}) +${t.reward}🪙</span><button ${t.claimed||t.have<t.need?'disabled':''} onclick="act('task','${t.id}')">${t.claimed?'Claimed':'Claim'}</button></div>`).join('')+`<p class="small">Games count when 2+ logged-in players finish a game together.</p>`);},
  async profile(u){return profileCard(u||window.MEU);},
+ wheel(){const w=(ECO&&ECO.wheel)||{};const sl=w.slices||[],st=w.stakes||[100,500,1000,5000,10000],rtp=w.rtp||0;
+  const cnt={};sl.forEach(v=>cnt[v]=(cnt[v]||0)+1);
+  const parts=Object.keys(cnt).sort((a,b)=>a-b).map(k=>k==='0'?(cnt[k]+' ×0'):(cnt[k]+' ×'+k)).join(' · ');
+  modal('🎡 عجلة الحظ · Wheel','<div style="position:relative;width:300px;height:300px;margin:4px auto"><div id="whc" style="width:300px;height:300px;transform:rotate(0deg)"><canvas id="wh" width="300" height="300" style="width:300px;height:300px"></canvas></div><div style="position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:20px;color:#e8b33c">▼</div></div>'
+   +'<div class="row" style="align-items:center;margin-top:8px"><select id="whstake" style="flex:1">'+st.map(v=>'<option value="'+v+'">'+kc(v)+' 🪙</option>').join('')+'</select><button id="whspin" style="flex:0 0 auto" onclick="spinWheel()">🎡 دير · Spin</button></div>'
+   +'<div id="whres" class="small" style="min-height:40px;text-align:center;margin-top:6px"></div>'
+   +'<div class="small" style="background:#1f1740;border:1px solid #3a2f6b;border-radius:10px;padding:8px;margin-top:6px"><b>RTP '+(rtp*100).toFixed(2)+'%</b> · البيت كياخد '+(100-rtp*100).toFixed(2)+'%<br>24 slices: '+parts+'<br>كل دورة كتاخد seed جديد من السيرفر، والقطعة هي sha256(seed) → أول 8 أرقام hex → mod 24. تقدر تتحقق من أي دورة بعدها.</div>'
+   +'<div id="whhist" class="small" style="margin-top:6px"></div>');
+  drawWheel();},
  gifts(){const m=ECO.me,pr=ECO.bondPrices||{},gm=ECO.giftChance||null;
  const rel=['love','friend','brother'].map(t=>'<div class="gift" title="'+esc(BOND[t].en)+'" onclick="sendBond(document.getElementById(\'gu\').value,\''+t+'\')"><b>'+BOND[t].e+'</b>'+BOND[t].ar+'<br>'+kc(pr[t])+'🪙</div>').join('');
  const tile=g=>giftTile(g,"sendUserGift('"+g.id+"')");

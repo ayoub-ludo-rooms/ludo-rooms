@@ -8,6 +8,7 @@ const D = require('./dominoes');
 const JK = require('./jackaroo');
 const LR = require('./liars');
 const CE = require('./eights');
+const WHEEL = require('./wheel');
 const ADMINS = (process.env.ADMIN_USERS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
 const PORT = process.env.PORT || 3000;
 // ---- Demo access gate -----------------------------------------------------
@@ -544,7 +545,18 @@ function ecoApi(url, b, res) {
     }
     return bad('unknown');
   }
-  if (A === 'me') return ok({ gifts: allGifts(), categories: E.CATEGORIES, season: (db.season && db.season.on) ? { label: db.season.label } : null, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate(), bondPrices: bondPrices() });
+  if (A === 'me') return ok({ gifts: allGifts(), categories: E.CATEGORIES, wheel: { slices: WHEEL.SLICES, rtp: WHEEL.RTP, stakes: WHEEL.STAKES }, season: (db.season && db.season.on) ? { label: db.season.label } : null, shop: E.SHOP, vipTiers: E.VIP, packs: E.PACKS, isAdmin: ADMINS.includes(u.username.toLowerCase()), yakutToCoinsPct: yakutRate(), bondPrices: bondPrices() });
+  if (A === 'wheel') { // one stake, one spin: the seed is fresh every round and the slice is a function of it
+    const stake = Math.floor(+b.stake || 0); if (!WHEEL.STAKES.includes(stake)) return bad('bad_stake');
+    const paid = payStake(u, stake); if (!paid) return bad('not_enough_coins');
+    const seed = WHEEL.newSeed(), out = WHEEL.spin(seed), win = Math.floor(stake * out.mult);
+    if (win > 0) u.winnings = winningsOf(u) + win;
+    db.house = (db.house || 0) + stake - win;
+    (db.wheelLog = db.wheelLog || []).push({ at: Date.now(), user: u.username, stake, index: out.index, mult: out.mult, win, seed, hash: out.hash });
+    if (db.wheelLog.length > 300) db.wheelLog = db.wheelLog.slice(-300);
+    save();
+    return ok({ wheel: { stake, index: out.index, mult: out.mult, win, seed, hash: out.hash, slices: WHEEL.SLICES, rtp: WHEEL.RTP }, history: db.wheelLog.filter(x => x.user === u.username).slice(-10).reverse() });
+  }
   if (A === 'daily') {
     if (u.lastDaily === E.day()) return bad('already_claimed');
     const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10); u.streak = u.lastDaily === y ? u.streak + 1 : 1; u.lastDaily = E.day();
