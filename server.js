@@ -554,7 +554,9 @@ function ecoApi(url, b, res) {
     db.house = (db.house || 0) + stake - win;
     (db.wheelLog = db.wheelLog || []).push({ at: Date.now(), user: u.username, stake, index: out.index, mult: out.mult, win, seed, hash: out.hash });
     if (db.wheelLog.length > 300) db.wheelLog = db.wheelLog.slice(-300);
-    const inRoom = [...rooms.values()].find(x => x.players.some(pp => pp.user && pp.user.toLowerCase() === u.username.toLowerCase()));
+    const mine = [...rooms.values()].filter(x => x.players.some(pp => pp.user && pp.user.toLowerCase() === u.username.toLowerCase()));
+    const stamp = (x) => Math.max(0, ...x.players.map(pp => pp.pollAt || 0));
+    const inRoom = mine.sort((a, b) => stamp(b) - stamp(a))[0]; // the room the player is actually sitting in
     if (inRoom) { inRoom.chat.push({ name: 'Wheel:', seat: 0, text: u.username + (win > 0 ? ' spun x' + out.mult + ' and won ' + win + ' coins' : ' spun and got nothing'), at: Date.now() }); if (inRoom.chat.length > 80) inRoom.chat.shift(); broadcast(inRoom); }
     save();
     return ok({ wheel: { stake, index: out.index, mult: out.mult, win, seed, hash: out.hash, slices: WHEEL.SLICES, rtp: WHEEL.RTP }, history: db.wheelLog.filter(x => x.user === u.username).slice(-10).reverse() });
