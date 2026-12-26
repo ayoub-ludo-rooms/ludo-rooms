@@ -555,7 +555,7 @@ function ecoApi(url, b, res) {
     (db.wheelLog = db.wheelLog || []).push({ at: Date.now(), user: u.username, stake, index: out.index, mult: out.mult, win, seed, hash: out.hash });
     if (db.wheelLog.length > 300) db.wheelLog = db.wheelLog.slice(-300);
     const inRoom = [...rooms.values()].find(x => x.players.some(pp => pp.user && pp.user.toLowerCase() === u.username.toLowerCase()));
-    if (inRoom) { inRoom.chat.push({ name: '🎡', seat: 0, text: u.username + (win > 0 ? ' spun ×' + out.mult + ' and won ' + win + ' 🪙' : ' spun and got nothing'), at: Date.now() }); if (inRoom.chat.length > 80) inRoom.chat.shift(); broadcast(inRoom); }
+    if (inRoom) { inRoom.chat.push({ name: 'Wheel:', seat: 0, text: u.username + (win > 0 ? ' spun x' + out.mult + ' and won ' + win + ' coins' : ' spun and got nothing'), at: Date.now() }); if (inRoom.chat.length > 80) inRoom.chat.shift(); broadcast(inRoom); }
     save();
     return ok({ wheel: { stake, index: out.index, mult: out.mult, win, seed, hash: out.hash, slices: WHEEL.SLICES, rtp: WHEEL.RTP }, history: db.wheelLog.filter(x => x.user === u.username).slice(-10).reverse() });
   }
