@@ -644,7 +644,7 @@ async function loadEco(){if(!auth)return;const r=await api('eco/me');if(r.error)
 async function ecoCall(op,b){const r=await api('eco/'+op,b);if(r.error){toast('⚠ '+r.error);return r;}if(r.me){ECO.me=r.me;COL=r.me.theme.colors.slice();document.body.style.background=r.me.theme.bg;updateWallet();draw();}return r;}
 const price=c=>c?c+' 🪙':'free';
 const exact=n=>(Math.round(+n||0)).toLocaleString('en-US'); // the full value, with separators
-const short=n=>{n=Math.round(+n||0);const a=Math.abs(n);const f=(x,u)=>{const r=Math.round(x*10)/10;return (r%1===0?String(r):r.toFixed(1))+u;};if(a>=1e9)return f(n/1e9,'B');if(a>=1e6)return f(n/1e6,'M');if(a>=1e3)return f(n/1e3,'K');return String(n);}; // 1B, 2.4B, 1.5M, 950K, 999
+const short=n=>{n=Math.round(+n||0);const a=Math.abs(n);const f=x=>{const r=Math.round(x*10)/10;return (r%1===0?String(r):r.toFixed(1));};if(a>=999.95e6)return f(n/1e9)+'B';if(a>=999.95e3)return f(n/1e6)+'M';if(a>=999.5)return f(n/1e3)+'K';return String(n);}; // 1B, 2.4B, 1.5M, 950K, 999; a number that would round to 1000 of a unit moves up a unit instead
 const kc=n=>short(n); // compact everywhere; the wallet keeps the exact value under it
 function itemRow(it,mode){const m=ECO.me,own=m.inv.includes(it.id),eq=m.eq[it.type]===it.id;const ic={theme:'🎨',frame:'🖼️',bubble:'💬'}[it.type];
  return `<div class="item"><span>${ic} ${it.name}</span>${own?`<button class="sec" onclick="act('equip','${it.id}')">${eq?'✓ on (remove)':'Equip'}</button>`:`<button onclick="act('buy','${it.id}')">${price(it.cost)}</button>`}</div>`;}
