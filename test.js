@@ -181,6 +181,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const st3 = await post('/api/poll', { code: room.code, token: room.token });
     ok('the result lands in the room chat', (st3.state.chat || []).some(c => /^PK: /.test(c.text || '') && /wins/.test(c.text)), JSON.stringify((st3.state.chat || []).slice(-2)));
     ok('the duel is over in the room state, with the result kept', st3.state.pk === null && st3.state.pkResult && st3.state.pkResult.winner === 'b', JSON.stringify(st3.state.pk));
+    { // a duel between two guests still settles: there is no account to hand the trophy to
+      const gRoom = await post('/api/create', { name: 'gpk1' });
+      const gJoin = await post('/api/join', { code: gRoom.code, name: 'gpk2' });
+      const gPoll = await post('/api/poll', { code: gRoom.code, token: gRoom.token });
+      const gs = n => (gPoll.state.players.find(p => p.name === n) || {}).seat;
+      await post('/api/pk/start', { code: gRoom.code, token: gRoom.token, a: gs('gpk1'), b: gs('gpk2'), secs: 30 });
+      const gEnd = await post('/api/pk/stop', { code: gRoom.code, token: gRoom.token });
+      ok('a duel between guests settles without an account behind the winner', gEnd.ok === true && gEnd.pkResult && gEnd.pkResult.winner === null, JSON.stringify(gEnd));
+    }
     const again = await post('/api/pk/start', { code: room.code, token: room.token, a: sA, b: sB, secs: 30 });
     ok('a second duel can start after the first', again.ok === true && again.pk && again.pk.ptsA === 0, JSON.stringify(again));
     const tie = await post('/api/pk/stop', { code: room.code, token: room.token });

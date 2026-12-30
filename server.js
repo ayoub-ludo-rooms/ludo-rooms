@@ -81,7 +81,7 @@ function pkTick(r) { // called on every state read: a duel that ran out of time 
   const winner = pa === pb ? null : (pa > pb ? 'a' : 'b');
   r.pkResult = { an, bn, pa, pb, winner, at: Date.now(), gifts: r.pk.gifts };
   if (winner) { // the trophy belongs to the account behind the winning seat
-    const w = winner === 'a' ? a : b, wu = w && dbUser(w.user);
+    const w = winner === 'a' ? a : b, wu = w && w.user ? dbUser(w.user) : null; // a guest seat has no account behind it
     if (wu) { wu.pkWins = (wu.pkWins || 0) + 1; E.addXp(wu, 50); }
   }
   r.chat.push({ name: '⚔️', seat: 0, sys: true, at: Date.now(),
