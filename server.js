@@ -51,6 +51,7 @@ function createRoom() {
 const gp = r => r.players.filter(p => !p.spec);
 const active = r => r.players.filter(p => !p.finished && !p.spec);
 function publicState(r, me) {
+  pkTick(r);
   return {
     code: r.code, type: r.type || 'ludo', langs: r.langs || null, card: r.card || null, public: r.public, stake: r.stake,
     jk: r.jk ? JK.view(r.jk, me ? me.seat : 0) : null,
@@ -60,9 +61,33 @@ function publicState(r, me) {
     players: r.players.map(p => ({ seat: p.seat, name: p.name, avatar: p.avatar, voice: !!p.voice, muted: !!p.muted, user: p.user, ...E.publicInfo(dbUser(p.user)), bot: p.bot, host: p.host, spec: !!p.spec, chair: p.chair === undefined ? null : p.chair, hostMuted: !!p.hostMuted, cohost: !!p.cohost, connected: p.bot || p.connected, finished: p.finished })),
     chat: r.chat.slice(-60), you: me ? me.seat : null,
     style: r.style || 'aubergine',
+    pk: pkView(r), pkResult: r.pkResult || null,
     waiting: (r.waiting || []).map(t => { const p = r.players.find(x => x.token === t); return p ? { seat: p.seat, name: p.name, avatar: p.avatar } : null; }).filter(Boolean),
     queued: !!(me && (r.waiting || []).includes(me.token))
   };
+}
+// ---- PK: two players, and the room supports them with gifts. The gifts decide it, not the play.
+const PK_SECS = 90; // a duel runs ninety seconds unless the host picks otherwise
+function pkView(r) {
+  if (!r.pk) return null;
+  const nm = seat => { const p = r.players.find(x => x.seat === seat); return p ? p.name : '?'; };
+  return { a: r.pk.a, b: r.pk.b, an: nm(r.pk.a), bn: nm(r.pk.b), ptsA: r.pk.ptsA, ptsB: r.pk.ptsB, gifts: r.pk.gifts, endsAt: r.pk.endsAt };
+}
+function pkTick(r) { // called on every state read: a duel that ran out of time settles once
+  if (!r.pk) return;
+  if (Date.now() < r.pk.endsAt) return;
+  const a = r.players.find(p => p.seat === r.pk.a), b = r.players.find(p => p.seat === r.pk.b);
+  const an = a ? a.name : '?', bn = b ? b.name : '?', pa = r.pk.ptsA, pb = r.pk.ptsB;
+  const winner = pa === pb ? null : (pa > pb ? 'a' : 'b');
+  r.pkResult = { an, bn, pa, pb, winner, at: Date.now(), gifts: r.pk.gifts };
+  if (winner) { // the trophy belongs to the account behind the winning seat
+    const w = winner === 'a' ? a : b, wu = w && dbUser(w.user);
+    if (wu) { wu.pkWins = (wu.pkWins || 0) + 1; E.addXp(wu, 50); }
+  }
+  r.chat.push({ name: '⚔️', seat: 0, sys: true, at: Date.now(),
+    text: 'PK: ' + an + ' ' + pa + ' · ' + bn + ' ' + pb + (winner ? ' — ' + (winner === 'a' ? an : bn) + ' wins 🏆' : ' — draw') });
+  if (r.chat.length > 80) r.chat.shift();
+  r.pk = null; save();
 }
 function emit(r, name, data, token) { // SSE push plus a queue for clients that poll (tunnels/proxies that buffer SSE)
   const payload = typeof data === 'string' ? data : JSON.stringify(data);
@@ -1051,12 +1076,31 @@ async function api(req, res, url) {
     const ru = dbUser(to.user); if (sh && (!ru || E.ensure(ru).inv.includes(sh.id))) return send(res, 400, { error: ru ? 'recipient_owns_item' : 'recipient_needs_account' });
     const cost = g.cost * qty; if ((u.coins || 0) + winningsOf(u) < cost) return send(res, 400, { error: 'not_enough_coins' });
     payStake(u, cost); u.wealth += cost; u.stats.giftsSent++; u.tasks.gifts++; E.addXp(u, Math.ceil(cost / 20)); burnCoins(cost);
+    if (r.pk && (to.seat === r.pk.a || to.seat === r.pk.b)) { // a gift during the duel is support: its coin value is the point
+      if (to.seat === r.pk.a) { r.pk.ptsA += cost; r.pk.gifts.a++; } else { r.pk.ptsB += cost; r.pk.gifts.b++; }
+    }
     E.fix(u); if (ru) { E.ensure(ru); const rv = Math.floor(cost * (g.recvPct || 100) / 100); ru.yakut += rv; noteGift(ru, u, g.id, rv); ru.charm += Math.floor(cost * 0.7); ru.diamonds += Math.floor(cost * 0.7); if (sh) ru.inv.push(sh.id); E.medals(ru); } E.medals(u);
     const jp = rollJackpot(cost); let jackpot = 0, jmult = 0; if (jp && mintTo(u, jp.coins)) { jackpot = jp.coins; jmult = jp.mult; } save();
     const ev = { from: me.seat, to: to.seat, gift: g.id, giftName: g.name || g.id, emoji: g.emoji, qty, big: cost >= 1000, jackpot, mult: jmult };
     emit(r, 'gift', ev);
     r.chat.push({ name: '🎁', seat: me.seat, text: me.name + ' sent ' + (sh ? sh.name : (g.name || 'a gift')) + (qty > 1 ? ' x' + qty : '') + ' to ' + to.name + (jackpot ? ' · 🎰 x' + jmult : ''), at: Date.now(), sys: true });
     emit(r, 'coins', String(u.coins), me.token);
+  }
+  else if (url === '/api/pk/start') { // the host puts two players up; the room decides it with gifts
+    if (!me.host) return send(res, 403, { error: 'host_only' });
+    if (r.pk) return send(res, 400, { error: 'pk_running' });
+    const a = r.players.find(p => p.seat === +b.a && !p.bot), bb = r.players.find(p => p.seat === +b.b && !p.bot);
+    if (!a || !bb || a.seat === bb.seat) return send(res, 400, { error: 'pick_two_players' });
+    const secs = Math.max(30, Math.min(300, parseInt(b.secs) || PK_SECS));
+    r.pk = { a: a.seat, b: bb.seat, ptsA: 0, ptsB: 0, gifts: { a: 0, b: 0 }, startedAt: Date.now(), endsAt: Date.now() + secs * 1000 };
+    r.pkResult = null;
+    r.chat.push({ name: '⚔️', seat: 0, sys: true, at: Date.now(), text: 'PK: ' + a.name + ' vs ' + bb.name + ' — ' + secs + 's. Support with gifts: every gift adds its coin value as points.' });
+    broadcast(r); return send(res, 200, { ok: true, pk: pkView(r) });
+  }
+  else if (url === '/api/pk/stop') { // the host can end it early; the room then sees who won
+    if (!me.host) return send(res, 403, { error: 'host_only' });
+    if (r.pk) { r.pk.endsAt = Date.now(); pkTick(r); broadcast(r); }
+    return send(res, 200, { ok: true, pkResult: r.pkResult || null });
   }
   else if (url === '/api/report') { db.reports.push({ at: Date.now(), room: r.code, by: me.name, target: (r.players.find(p => p.seat === b.seat) || {}).name, reason: String(b.reason || '').slice(0, 200), chat: r.chat.slice(-10) }); save(); }
   else if (url === '/api/voice') { if (b.on && me.chair == null) return send(res, 400, { error: 'sit_first' }); me.voice = !!b.on; if (!me.voice) me.muted = false; }

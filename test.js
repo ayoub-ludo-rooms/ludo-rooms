@@ -147,6 +147,49 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const afterGift = await post('/api/eco/me', { auth: wA });
   ok('a gift is paid from the winnings pot once bought coins are gone', giftFromPot.ok === true && (afterGift.me.winnings || 0) === potBefore.me.winnings - 5, JSON.stringify({ winnings: afterGift.me.winnings, before: potBefore.me.winnings }));
 
+  { // ---- PK: the room's gifts decide the duel, not the play ----
+    const rnd = Math.floor(Math.random() * 1e6);
+    const pA = await post('/api/register', { username: 'pka' + rnd, password: 'secret123' });
+    const pB = await post('/api/register', { username: 'pkb' + rnd, password: 'secret123' });
+    const pC = await post('/api/register', { username: 'pkc' + rnd, password: 'secret123' });
+    const room = await post('/api/create', { auth: pA.auth, name: pA.username, stake: 0, public: false, chairs: 8 });
+    const jB = await post('/api/join', { code: room.code, auth: pB.auth, name: pB.username });
+    const jC = await post('/api/join', { code: room.code, auth: pC.auth, name: pC.username });
+    const admPk = (await post('/api/auth/test', { admin: true })).auth;
+    await post('/api/admin/grant', { auth: admPk, username: pC.username, coins: 100000 });
+    const st0 = await post('/api/poll', { code: room.code, token: room.token });
+    const seatOf = n => (st0.state.players.find(p => p.name === n) || {}).seat;
+    const sA = seatOf(pA.username), sB = seatOf(pB.username), sC = seatOf(pC.username);
+    const notHost = await post('/api/pk/start', { code: room.code, token: jB.token, a: sA, b: sB, secs: 60 });
+    ok('only the host starts a PK', notHost.error === 'host_only', JSON.stringify(notHost));
+    const sameSeat = await post('/api/pk/start', { code: room.code, token: room.token, a: sA, b: sA, secs: 60 });
+    ok('a PK needs two different players', sameSeat.error === 'pick_two_players', JSON.stringify(sameSeat));
+    const started = await post('/api/pk/start', { code: room.code, token: room.token, a: sA, b: sB, secs: 60 });
+    ok('the host puts two players up for a duel', started.ok === true && started.pk && started.pk.ptsA === 0 && started.pk.ptsB === 0, JSON.stringify(started));
+    ok('the duel counts down and names both players', started.pk && started.pk.endsAt > Date.now() && started.pk.an === pA.username && started.pk.bn === pB.username, JSON.stringify(started.pk));
+    const cat = await post('/api/eco/me', { auth: pC.auth });
+    const g = (cat.gifts || []).find(x => x.kind === 'fixed' && x.cost > 0 && !x.season);
+    const giftToB = await post('/api/gift', { code: room.code, token: jC.token, auth: pC.auth, to: sB, gift: g.id, qty: 2 });
+    const st1 = await post('/api/poll', { code: room.code, token: room.token });
+    ok('a gift to a duelist is a point for that duelist', st1.state.pk && st1.state.pk.ptsB === g.cost * 2 && st1.state.pk.ptsA === 0, JSON.stringify({ gift: giftToB, pk: st1.state.pk }));
+    ok('the gift count per side is kept', st1.state.pk && st1.state.pk.gifts.b === 1 && st1.state.pk.gifts.a === 0, JSON.stringify(st1.state.pk && st1.state.pk.gifts));
+    await post('/api/gift', { code: room.code, token: jC.token, auth: pC.auth, to: sC, gift: g.id, qty: 1 });
+    const st2 = await post('/api/poll', { code: room.code, token: room.token });
+    ok('a gift to someone outside the duel adds no points', st2.state.pk && st2.state.pk.ptsA === 0 && st2.state.pk.ptsB === g.cost * 2, JSON.stringify(st2.state.pk));
+    const stop = await post('/api/pk/stop', { code: room.code, token: room.token });
+    ok('the gift points pick the winner when the duel ends', stop.pkResult && stop.pkResult.winner === 'b' && stop.pkResult.pb === g.cost * 2 && stop.pkResult.pa === 0, JSON.stringify(stop.pkResult));
+    const st3 = await post('/api/poll', { code: room.code, token: room.token });
+    ok('the result lands in the room chat', (st3.state.chat || []).some(c => /^PK: /.test(c.text || '') && /wins/.test(c.text)), JSON.stringify((st3.state.chat || []).slice(-2)));
+    ok('the duel is over in the room state, with the result kept', st3.state.pk === null && st3.state.pkResult && st3.state.pkResult.winner === 'b', JSON.stringify(st3.state.pk));
+    const again = await post('/api/pk/start', { code: room.code, token: room.token, a: sA, b: sB, secs: 30 });
+    ok('a second duel can start after the first', again.ok === true && again.pk && again.pk.ptsA === 0, JSON.stringify(again));
+    const tie = await post('/api/pk/stop', { code: room.code, token: room.token });
+    ok('a duel with no gifts on either side is a draw, not a win', tie.pkResult && tie.pkResult.winner === null, JSON.stringify(tie.pkResult));
+    const html = fs.readFileSync(require('path').join(__dirname, 'index.html'), 'utf8');
+    ok('the room games sheet opens the PK duel', html.includes('closeModal();VIEWS.pk()') && html.includes('نقط الهدايا'));
+    ok('the PK panel supports either side with a gift', /giftTo='\+pk\.a\+';pkOpen=true;openGift\(\)/.test(html) || html.includes("giftTo='+pk.a+';pkOpen=true;openGift()"), 'panel');
+  }
+
   // ---- Jackaroo: cards drive the pawns, and a staked table pays into the winnings pot ----
   // ---- Jackaroo: cards drive the pawns, and a staked table pays into the winnings pot ----
   const jkReg = await post('/api/register', { username: 'jkr' + Math.floor(Math.random() * 1e6), password: 'secret123' });
